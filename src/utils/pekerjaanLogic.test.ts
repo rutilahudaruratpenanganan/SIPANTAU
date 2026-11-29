@@ -2001,3 +2001,122 @@ test('Master Sub Kegiatan: validasi tambah/edit, resolusi prefix otomatis, dan r
   );
 });
 
+test('Pagu Anggaran (Unik) menjumlahkan total seluruh pagu Sub Kegiatan termasuk rekening tanpa kegiatan (0 keg)', () => {
+  const rekList: RekeningAnggaran[] = [
+    {
+      id: 'rk-sub1-used',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+      uraian: 'Belanja Jasa Tenaga Ahli',
+      subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 900000000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'rk-sub1-unused',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00024',
+      uraian: 'Belanja ATK (0 keg)',
+      subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 300000000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'rk-sub2-used',
+      kodeRekening: '1.04.02.2.06.0003 5.1.02.02.008.00019',
+      uraian: 'Belanja Konsultansi Pengawasan',
+      subKegiatan: 'KOORDINASI DAN SINKRONISASI PENGENDALIAN PEMBANGUNAN DAN PENGEMBANGAN PERUMAHAN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 800000000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'rk-sub2-unused',
+      kodeRekening: '1.04.02.2.06.0003 5.2.02.01.001.00024',
+      uraian: 'Belanja Modal Kantor (0 keg)',
+      subKegiatan: 'KOORDINASI DAN SINKRONISASI PENGENDALIAN PEMBANGUNAN DAN PENGEMBANGAN PERUMAHAN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 37119980,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const packets: PaketPekerjaan[] = [
+    {
+      id: 'pk-1',
+      rekeningId: 'rk-sub1-used',
+      kodeRekening: rekList[0].kodeRekening,
+      namaRekening: rekList[0].uraian,
+      namaKegiatan: 'Keg A',
+      subKegiatan: rekList[0].subKegiatan!,
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 900000000,
+      nilaiKontrak: 500000000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: stages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+    {
+      id: 'pk-2',
+      rekeningId: 'rk-sub2-used',
+      kodeRekening: rekList[2].kodeRekening,
+      namaRekening: rekList[2].uraian,
+      namaKegiatan: 'Keg B',
+      subKegiatan: rekList[2].subKegiatan!,
+      jenisPelaksanaan: 'Badan Usaha',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 800000000,
+      nilaiKontrak: 400000000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: stages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+  ];
+
+  const groups = groupRekeningSummariesBySubKegiatan(
+    summarizeRekeningAnggaran(rekList, packets, '2026-03-01')
+  );
+  const sumGroupPagu = groups.reduce((s, g) => s + g.totalPagu, 0);
+  const sumGroupSisa = groups.reduce((s, g) => s + g.totalSisaPagu, 0);
+  assert.equal(sumGroupPagu, 1200000000 + 837119980);
+
+  const stats = calculatePekerjaanStats(packets, '2026-03-01', rekList, {
+    includeAllMasterRekening: true,
+  });
+  assert.equal(stats.totalAnggaran, sumGroupPagu);
+  assert.equal(stats.jumlahRekeningUnik, 4);
+  assert.equal(stats.totalNilaiKontrak, 900000000);
+  assert.equal(stats.sisaPaguTotal, sumGroupSisa);
+
+  // Also works when paketList is empty (0 kegiatan yet, master Sub Kegiatan pagu still totals cleanly)
+  const emptyPacketsStats = calculatePekerjaanStats([], '2026-03-01', rekList, {
+    includeAllMasterRekening: true,
+  });
+  assert.equal(emptyPacketsStats.totalAnggaran, sumGroupPagu);
+  assert.equal(emptyPacketsStats.jumlahRekeningUnik, 4);
+  assert.equal(emptyPacketsStats.sisaPaguTotal, sumGroupPagu);
+});
+
+

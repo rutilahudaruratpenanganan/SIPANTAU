@@ -170,10 +170,38 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     return filteredList;
   }, [paketList, filteredList, selectedPaketId]);
 
+  const hasNonYearFilters =
+    kodeRekening !== 'all' ||
+    jenisPelaksanaan !== 'all' ||
+    skemaKontrak !== 'all' ||
+    skemaPembayaran !== 'all' ||
+    statusPencairan !== 'all' ||
+    mekanismePencairan !== 'all' ||
+    statusPaket !== 'all' ||
+    picNama !== 'all' ||
+    searchQuery.trim() !== '' ||
+    selectedPaketId !== 'all';
+
+  const scopedRekeningForStats = useMemo(
+    () =>
+      tahunAnggaran === 'all'
+        ? rekeningList
+        : rekeningList.filter((r) => r.tahunAnggaran === tahunAnggaran),
+    [rekeningList, tahunAnggaran]
+  );
+
+  const includeAllScopedMasterRekening = printMode === 'rekap' && !hasNonYearFilters;
+
   const activeItems = printMode === 'kartu' ? printableKartuList : filteredList;
   const stats = useMemo(
-    () => calculatePekerjaanStats(activeItems, todayIso, rekeningList),
-    [activeItems, todayIso, rekeningList]
+    () =>
+      calculatePekerjaanStats(
+        activeItems,
+        todayIso,
+        includeAllScopedMasterRekening ? scopedRekeningForStats : rekeningList,
+        { includeAllMasterRekening: includeAllScopedMasterRekening }
+      ),
+    [activeItems, todayIso, includeAllScopedMasterRekening, scopedRekeningForStats, rekeningList]
   );
   const tahunSummaries = useMemo(
     () => summarizePaketByTahunAnggaran(paketList, todayIso, rekeningList),
@@ -187,10 +215,10 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     () =>
       summarizeRekeningAnggaran(rekeningList, activeItems, todayIso).filter(
         (s) =>
-          s.jumlahPaket > 0 &&
+          (includeAllScopedMasterRekening || s.jumlahPaket > 0) &&
           (tahunAnggaran === 'all' || s.rekening.tahunAnggaran === tahunAnggaran)
       ),
-    [rekeningList, activeItems, todayIso, tahunAnggaran]
+    [rekeningList, activeItems, todayIso, tahunAnggaran, includeAllScopedMasterRekening]
   );
   const sharedCountByDedupeKey = useMemo(() => {
     const counts = new Map<string, number>();

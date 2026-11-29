@@ -232,12 +232,22 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     [paketList, rekeningList, selectedTahun]
   );
 
+  const allRekeningSummaries = useMemo(
+    () => summarizeRekeningAnggaran(rekeningList, paketList, todayIso, subKegiatanList),
+    [rekeningList, paketList, todayIso, subKegiatanList]
+  );
+
+  const allSubKegiatanGroupCount = useMemo(
+    () => groupRekeningSummariesBySubKegiatan(allRekeningSummaries).length,
+    [allRekeningSummaries]
+  );
+
   const rekeningSummaries = useMemo(
     () =>
-      summarizeRekeningAnggaran(rekeningList, paketList, todayIso, subKegiatanList).filter(
+      allRekeningSummaries.filter(
         (s) => selectedTahun === 'all' || s.rekening.tahunAnggaran === selectedTahun
       ),
-    [rekeningList, paketList, todayIso, subKegiatanList, selectedTahun]
+    [allRekeningSummaries, selectedTahun]
   );
 
   const groupedRekeningSummaries = useMemo(
@@ -261,7 +271,10 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   }, [paketList, rekeningList]);
 
   const stats = useMemo(
-    () => calculatePekerjaanStats(paketList, todayIso, rekeningList),
+    () =>
+      calculatePekerjaanStats(paketList, todayIso, rekeningList, {
+        includeAllMasterRekening: true,
+      }),
     [paketList, todayIso, rekeningList]
   );
 
@@ -413,7 +426,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
           </div>
           <div className="text-[11px] text-slate-500 mt-1 tabular-nums space-y-0.5">
             <div>
-              {stats.jumlahRekeningUnik > 0
+              {allSubKegiatanGroupCount > 0 && stats.jumlahRekeningUnik > 0
+                ? `${allSubKegiatanGroupCount} sub kegiatan · ${stats.jumlahRekeningUnik} kode rekening · ${stats.totalPaket} kegiatan · Progres ${stats.rataRataProgres}%`
+                : stats.jumlahRekeningUnik > 0
                 ? `${stats.jumlahRekeningUnik} kode rekening · ${stats.totalPaket} kegiatan · Progres ${stats.rataRataProgres}%`
                 : `${stats.totalPaket} paket terdaftar · Rata-rata progres ${stats.rataRataProgres}%`}
             </div>

@@ -2385,11 +2385,17 @@ export interface PekerjaanDashboardStats {
   rataRataProgres: number;
 }
 
+export interface CalculatePekerjaanStatsOptions {
+  includeAllMasterRekening?: boolean;
+}
+
 export function calculatePekerjaanStats(
   list: PaketPekerjaan[],
   todayIso: string,
-  rekeningList: RekeningAnggaran[] = []
+  rekeningList: RekeningAnggaran[] = [],
+  options: CalculatePekerjaanStatsOptions = {}
 ): PekerjaanDashboardStats {
+  const includeAllMasterRekening = Boolean(options.includeAllMasterRekening);
   const stats: PekerjaanDashboardStats = {
     totalPaket: list.length,
     jumlahRekeningUnik: 0,
@@ -2409,7 +2415,9 @@ export function calculatePekerjaanStats(
     rataRataProgres: 0,
   };
 
-  if (list.length === 0) return stats;
+  if (list.length === 0 && (!includeAllMasterRekening || rekeningList.length === 0)) {
+    return stats;
+  }
 
   const seenPaguKeys = new Set<string>();
   const seenRekeningKeys = new Set<string>();
@@ -2471,9 +2479,23 @@ export function calculatePekerjaanStats(
     }
   }
 
+  if (includeAllMasterRekening) {
+    for (const rek of rekeningList) {
+      const dedupeKey = `rek:${rek.id}`;
+      const codeFallbackKey = `kode:${buildRekeningUniqueKey(rek.tahunAnggaran, rek.kodeRekening)}`;
+      const val = Number.isFinite(rek.paguAnggaran) ? rek.paguAnggaran : 0;
+      if (!seenPaguKeys.has(dedupeKey) && !seenPaguKeys.has(codeFallbackKey)) {
+        seenPaguKeys.add(dedupeKey);
+        seenPaguKeys.add(codeFallbackKey);
+        stats.totalAnggaran += val;
+      }
+      seenRekeningKeys.add(dedupeKey);
+    }
+  }
+
   stats.jumlahRekeningUnik = seenRekeningKeys.size;
   stats.sisaPaguTotal = stats.totalAnggaran - stats.totalNilaiKontrak;
-  stats.rataRataProgres = Math.round(totalPct / list.length);
+  stats.rataRataProgres = list.length > 0 ? Math.round(totalPct / list.length) : 0;
   return stats;
 }
 
@@ -2498,7 +2520,10 @@ export function summarizePaketByTahunAnggaran(
   return Array.from(byYear.entries())
     .sort((a, b) => b[0] - a[0])
     .map(([tahunAnggaran, items]) => {
-      const st = calculatePekerjaanStats(items, todayIso, rekeningList);
+      const yearRekening = rekeningList.filter((r) => r.tahunAnggaran === tahunAnggaran);
+      const st = calculatePekerjaanStats(items, todayIso, yearRekening, {
+        includeAllMasterRekening: yearRekening.length > 0,
+      });
       const persentaseRealisasiAnggaran =
         st.totalAnggaran > 0
           ? Math.round((st.anggaranSelesai / st.totalAnggaran) * 100)
