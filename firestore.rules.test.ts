@@ -388,8 +388,8 @@ test('NotifikasiDisposisi enforces recipientId, workspace binding, bounds, allow
 });
 
 const REKENING_ALLOWED_KEYS = new Set([
-  'ownerId', 'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran',
-  'isMakananMinuman', 'jumlahPax', 'hargaPerPax',
+  'ownerId', 'kodeRekening', 'uraian', 'subKegiatan', 'tahunAnggaran', 'paguAnggaran',
+  'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'maminRincian',
   'catatan', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt',
 ]);
 
@@ -408,6 +408,12 @@ function evaluateRekeningCreate(
     return 'PERMISSION_DENIED';
   }
   if (typeof payload.uraian !== 'string' || payload.uraian.length < 1 || payload.uraian.length > 300) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    payload.subKegiatan !== undefined &&
+    (typeof payload.subKegiatan !== 'string' || payload.subKegiatan.length > 300)
+  ) {
     return 'PERMISSION_DENIED';
   }
   if (
@@ -444,6 +450,17 @@ function evaluateRekeningCreate(
   ) {
     return 'PERMISSION_DENIED';
   }
+  if (payload.maminRincian !== undefined) {
+    if (!Array.isArray(payload.maminRincian) || payload.maminRincian.length > 30) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      payload.maminRincian.length > 0 &&
+      (typeof payload.maminRincian[0] !== 'object' || payload.maminRincian[0] === null || Array.isArray(payload.maminRincian[0]))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+  }
   if (
     payload.catatan !== undefined &&
     (typeof payload.catatan !== 'string' || payload.catatan.length > 1000)
@@ -476,12 +493,50 @@ test('RekeningAnggaran enforces workspace binding, bounds, allowed keys, Mamin q
         uraian: 'Belanja Makanan dan Minuman Rapat Full Day',
         paguAnggaran: 245000000,
         isMakananMinuman: true,
-        jumlahPax: 4900,
+        jumlahPax: 1000,
         hargaPerPax: 50000,
+        maminRincian: [
+          {
+            id: 'mr-1',
+            uraian: 'Full Day Golongan F',
+            spesifikasi: 'Biaya Full Day Golongan F',
+            volume: 150,
+            satuan: 'Orang',
+            hargaSatuan: 120000,
+          },
+          {
+            id: 'mr-2',
+            uraian: 'Nasi Dus',
+            spesifikasi: 'Keperluan Makanan dan Minuman',
+            volume: 350,
+            satuan: 'Dus',
+            hargaSatuan: 45000,
+          },
+          {
+            id: 'mr-3',
+            uraian: 'SNACK',
+            spesifikasi: 'Keperluan Makanan dan Minuman',
+            volume: 500,
+            satuan: 'Dus',
+            hargaSatuan: 20000,
+          },
+        ],
       },
       true
     ),
     'ALLOW'
+  );
+  assert.equal(
+    evaluateRekeningCreate(
+      'rek-1',
+      { ...validRek, maminRincian: Array.from({ length: 31 }, (_, i) => ({ id: `m-${i}` })) },
+      true
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateRekeningCreate('rek-1', { ...validRek, maminRincian: ['invalid'] }, true),
+    'PERMISSION_DENIED'
   );
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, isMakananMinuman: 'ya' }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, jumlahPax: 0 }, true), 'PERMISSION_DENIED');
@@ -492,6 +547,8 @@ test('RekeningAnggaran enforces workspace binding, bounds, allowed keys, Mamin q
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, kodeRekening: '' }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, kodeRekening: '1'.repeat(101) }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, paguAnggaran: -100 }, true), 'PERMISSION_DENIED');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan Rumah Susun' }, true), 'ALLOW');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, subKegiatan: 's'.repeat(301) }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, tahunAnggaran: 1998 }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', validRek, false), 'PERMISSION_DENIED');
 });
@@ -500,7 +557,7 @@ const PAKET_ALLOWED_KEYS = new Set([
   'ownerId', 'rekeningId', 'kodeRekening', 'namaRekening',
   'namaKegiatan', 'subKegiatan', 'pekerjaan', 'jenisPelaksanaan', 'skemaKontrak',
   'tahunAnggaran', 'nilaiAnggaran', 'hps', 'nilaiKontrak',
-  'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi',
+  'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
   'tanggalMulai', 'durasiHariKerja', 'tenggatWaktu', 'tanggalSelesai',
   'skemaPembayaran', 'terminPencairan', 'statusPencairan', 'tanggalPencairan', 'mekanismePencairan',
   'kodeRup', 'nomorKontrak', 'penyedia', 'picNama', 'catatan', 'tahapan',
@@ -630,6 +687,17 @@ function evaluatePaketCreate(
     (typeof payload.hargaRealisasi !== 'number' || payload.hargaRealisasi < 0 || payload.hargaRealisasi > 1000000000000)
   ) {
     return 'PERMISSION_DENIED';
+  }
+  if (payload.maminPemakaian !== undefined) {
+    if (!Array.isArray(payload.maminPemakaian) || payload.maminPemakaian.length > 30) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      payload.maminPemakaian.length > 0 &&
+      (typeof payload.maminPemakaian[0] !== 'object' || payload.maminPemakaian[0] === null || Array.isArray(payload.maminPemakaian[0]))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
   }
   if (
     payload.durasiHariKerja !== undefined &&
@@ -821,10 +889,44 @@ test('PaketPekerjaan enforces workspace binding, allowlists (jenis, skema, pemba
         jumlahPax: 120,
         hargaPerPax: 45000,
         hargaRealisasi: 5100000,
+        maminPemakaian: [
+          {
+            id: 'pm-1',
+            rekeningRincianId: 'mr-1',
+            uraian: 'Full Day Golongan F',
+            spesifikasi: 'Biaya Full Day Golongan F',
+            volume: 20,
+            satuan: 'Orang',
+            hargaSatuan: 120000,
+            hargaRealisasi: 2300000,
+          },
+          {
+            id: 'pm-2',
+            rekeningRincianId: 'mr-2',
+            uraian: 'Nasi Dus',
+            spesifikasi: 'Keperluan Makanan dan Minuman',
+            volume: 100,
+            satuan: 'Dus',
+            hargaSatuan: 45000,
+            hargaRealisasi: 2800000,
+          },
+        ],
       },
       true
     ),
     'ALLOW'
+  );
+  assert.equal(
+    evaluatePaketCreate(
+      'paket-1',
+      { ...validPaket, maminPemakaian: Array.from({ length: 31 }, (_, i) => ({ id: `pm-${i}` })) },
+      true
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluatePaketCreate('paket-1', { ...validPaket, maminPemakaian: [42] }, true),
+    'PERMISSION_DENIED'
   );
   assert.equal(
     evaluatePaketCreate('paket-1', { ...validPaket, jumlahPax: 0 }, true),

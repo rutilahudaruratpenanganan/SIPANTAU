@@ -213,15 +213,37 @@ export interface TahapPekerjaan {
   diperbaruiPada?: string;
 }
 
+export interface RekeningMaminItem {
+  id: string;
+  uraian: string;
+  spesifikasi?: string;
+  volume: number;
+  satuan: string;
+  hargaSatuan?: number;
+}
+
+export interface PaketMaminPemakaianItem {
+  id: string;
+  rekeningRincianId?: string;
+  uraian: string;
+  spesifikasi?: string;
+  volume: number;
+  satuan: string;
+  hargaSatuan?: number;
+  hargaRealisasi?: number;
+}
+
 export interface RekeningAnggaran {
   id: string;
   kodeRekening: string;
   uraian: string;
+  subKegiatan?: string;
   tahunAnggaran: number;
   paguAnggaran: number;
   isMakananMinuman?: boolean;
   jumlahPax?: number;
   hargaPerPax?: number;
+  maminRincian?: RekeningMaminItem[];
   catatan?: string;
   dibuatOlehId: string;
   dibuatOlehNama: string;
@@ -244,9 +266,10 @@ export interface PaketPekerjaan {
   hps?: number; // Legacy optional field for backward compatibility
   nilaiKontrak?: number; // Nilai Kontrak / Realisasi (Rp)
   isMakananMinuman?: boolean; // Penanda khusus paket belanja Makanan & Minuman
-  jumlahPax?: number; // Volume pax khusus Makanan & Minuman
+  jumlahPax?: number; // Total volume pax/unit khusus Makanan & Minuman
   hargaPerPax?: number; // Harga satuan/pax (SHS Perpres 33/2020)
-  hargaRealisasi?: number; // Harga realisasi riil (At Cost) Makanan & Minuman
+  hargaRealisasi?: number; // Total harga realisasi riil (At Cost) Makanan & Minuman
+  maminPemakaian?: PaketMaminPemakaianItem[]; // Rincian komponen Mamin dipakai kegiatan ini
   tanggalMulai: string; // YYYY-MM-DD
   durasiHariKerja?: number; // Jumlah hari kalender (Senin-Minggu)
   tenggatWaktu: string; // YYYY-MM-DD (Tanggal selesai rencana otomatis)

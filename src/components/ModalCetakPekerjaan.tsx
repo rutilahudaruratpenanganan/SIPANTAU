@@ -912,9 +912,33 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                     </span>{' '}
                                     — <span className="text-slate-700">{row.rekening.uraian}</span>
                                   </div>
-                                  {row.isMakananMinuman &&
+                                  {row.isMakananMinuman && row.rincianUsage.length > 0 ? (
+                                    <div className="text-[9px] text-amber-900 mt-0.5 tabular-nums space-y-0.5">
+                                      {row.rincianUsage.map((u) => (
+                                        <div key={u.item.id}>
+                                          • {u.item.uraian}
+                                          {u.item.spesifikasi ? ` (${u.item.spesifikasi})` : ''}:{' '}
+                                          {u.terpakai.toLocaleString('id-ID')}/
+                                          {u.item.volume.toLocaleString('id-ID')} {u.item.satuan}
+                                          {typeof u.item.hargaSatuan === 'number'
+                                            ? ` @ ${formatRupiah(u.item.hargaSatuan)}`
+                                            : ''}
+                                          {' · '}
+                                          <span
+                                            className={
+                                              u.isOverQuota ? 'font-bold text-rose-700' : 'font-semibold'
+                                            }
+                                          >
+                                            Sisa {u.isOverQuota ? '-' : ''}
+                                            {Math.abs(u.sisa).toLocaleString('id-ID')} {u.item.satuan}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    row.isMakananMinuman &&
                                     (row.kuotaPax !== undefined || row.totalPaxTerpakai > 0) && (
-                                      <div className="font-mono text-[9px] text-amber-900 mt-0.5 tabular-nums">
+                                      <div className="text-[9px] text-amber-900 mt-0.5 tabular-nums">
                                         Mamin:{' '}
                                         {row.kuotaPax !== undefined
                                           ? `Kuota ${row.kuotaPax.toLocaleString('id-ID')} pax`
@@ -927,7 +951,8 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                           ? ` · Sisa ${row.isOverPax ? '-' : ''}${Math.abs(row.sisaPax).toLocaleString('id-ID')} pax`
                                           : ''}
                                       </div>
-                                    )}
+                                    )
+                                  )}
                                 </td>
                                 <td className="border-r border-slate-800 py-1.5 px-2 text-center font-mono tabular-nums">
                                   {row.rekening.tahunAnggaran}
@@ -1044,25 +1069,65 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                 </div>
                               )}
                               {maminInfo.isActive &&
-                                (maminInfo.jumlahPax !== undefined ||
+                                (maminInfo.rincianItems.length > 0 ||
+                                  maminInfo.jumlahPax !== undefined ||
                                   maminInfo.hargaPerPax !== undefined ||
                                   maminInfo.hargaRealisasi !== undefined) && (
-                                  <div className="mt-1 px-1.5 py-0.5 bg-amber-50 border border-amber-300 text-[9px] text-slate-900 tabular-nums">
-                                    <span className="font-bold text-amber-900">Mamin (At Cost):</span>{' '}
-                                    {maminInfo.jumlahPax !== undefined &&
-                                    maminInfo.hargaPerPax !== undefined
-                                      ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} pax × ${formatRupiah(maminInfo.hargaPerPax)}/pax`
-                                      : ''}
-                                    {maminInfo.estimasiTotal !== undefined
-                                      ? ` · Est. ${formatRupiah(maminInfo.estimasiTotal)}`
-                                      : ''}
-                                    {maminInfo.hargaRealisasi !== undefined
-                                      ? ` · Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}${
-                                          maminInfo.realisasiPerPax !== undefined
-                                            ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/pax)`
-                                            : ''
-                                        }`
-                                      : ''}
+                                  <div className="mt-1 px-1.5 py-0.5 bg-amber-50 border border-amber-300 text-[9px] text-slate-900 tabular-nums space-y-0.5">
+                                    <div className="font-bold text-amber-900">
+                                      Mamin (At Cost):
+                                    </div>
+                                    {maminInfo.rincianItems.length > 0 ? (
+                                      <>
+                                        {maminInfo.rincianItems
+                                          .filter((ri) => ri.volume > 0 || ri.uraian)
+                                          .map((ri) => (
+                                            <div key={ri.id}>
+                                              • <span className="font-semibold">{ri.uraian}</span>
+                                              {ri.spesifikasi ? ` (${ri.spesifikasi})` : ''}:{' '}
+                                              {ri.volume.toLocaleString('id-ID')} {ri.satuan}
+                                              {typeof ri.hargaSatuan === 'number'
+                                                ? ` × ${formatRupiah(ri.hargaSatuan)}`
+                                                : ''}
+                                              {typeof ri.hargaRealisasi === 'number'
+                                                ? ` · Real: ${formatRupiah(ri.hargaRealisasi)}`
+                                                : ''}
+                                            </div>
+                                          ))}
+                                        {(maminInfo.estimasiTotal !== undefined ||
+                                          maminInfo.hargaRealisasi !== undefined) && (
+                                          <div className="font-semibold text-slate-800">
+                                            {maminInfo.estimasiTotal !== undefined
+                                              ? `Est. ${formatRupiah(maminInfo.estimasiTotal)}`
+                                              : ''}
+                                            {maminInfo.estimasiTotal !== undefined &&
+                                            maminInfo.hargaRealisasi !== undefined
+                                              ? ' · '
+                                              : ''}
+                                            {maminInfo.hargaRealisasi !== undefined
+                                              ? `Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}`
+                                              : ''}
+                                          </div>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <div>
+                                        {maminInfo.jumlahPax !== undefined &&
+                                        maminInfo.hargaPerPax !== undefined
+                                          ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} pax × ${formatRupiah(maminInfo.hargaPerPax)}/pax`
+                                          : ''}
+                                        {maminInfo.estimasiTotal !== undefined
+                                          ? ` · Est. ${formatRupiah(maminInfo.estimasiTotal)}`
+                                          : ''}
+                                        {maminInfo.hargaRealisasi !== undefined
+                                          ? ` · Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}${
+                                              maminInfo.realisasiPerPax !== undefined
+                                                ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/pax)`
+                                                : ''
+                                            }`
+                                          : ''}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               {(paket.kodeRup || paket.nomorKontrak || paket.penyedia) && (
@@ -1378,7 +1443,94 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                               : 'Sekaligus (Tanpa Termin)'}
                           </td>
                         </tr>
-                        {maminInfo.isActive &&
+                        {maminInfo.isActive && maminInfo.rincianItems.length > 0 ? (
+                          <tr>
+                            <td className="border border-slate-800 p-2 font-bold bg-amber-50 align-top">
+                              Rincian Makanan &amp; Minuman (At Cost / SHS)
+                            </td>
+                            <td colSpan={3} className="border border-slate-800 p-2 tabular-nums">
+                              <table className="w-full border-collapse border border-slate-300 text-[10px]">
+                                <thead>
+                                  <tr className="bg-amber-50/70 font-bold text-slate-800">
+                                    <th className="border border-slate-300 px-2 py-1 text-left">
+                                      Uraian &amp; Spesifikasi
+                                    </th>
+                                    <th className="border border-slate-300 px-2 py-1 text-right">
+                                      Volume
+                                    </th>
+                                    <th className="border border-slate-300 px-2 py-1 text-center">
+                                      Satuan
+                                    </th>
+                                    <th className="border border-slate-300 px-2 py-1 text-right">
+                                      Harga Satuan (SHS)
+                                    </th>
+                                    <th className="border border-slate-300 px-2 py-1 text-right">
+                                      Realisasi (At Cost)
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {maminInfo.rincianItems
+                                    .filter((ri) => ri.volume > 0 || ri.uraian)
+                                    .map((ri) => (
+                                      <tr key={ri.id}>
+                                        <td className="border border-slate-300 px-2 py-1">
+                                          <div className="font-semibold text-slate-900">
+                                            {ri.uraian}
+                                          </div>
+                                          {ri.spesifikasi && (
+                                            <div className="text-[9px] text-slate-600">
+                                              Spesifikasi: {ri.spesifikasi}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="border border-slate-300 px-2 py-1 text-right font-semibold">
+                                          {ri.volume.toLocaleString('id-ID')}
+                                        </td>
+                                        <td className="border border-slate-300 px-2 py-1 text-center">
+                                          {ri.satuan}
+                                        </td>
+                                        <td className="border border-slate-300 px-2 py-1 text-right">
+                                          {typeof ri.hargaSatuan === 'number'
+                                            ? formatRupiah(ri.hargaSatuan)
+                                            : '-'}
+                                        </td>
+                                        <td className="border border-slate-300 px-2 py-1 text-right font-semibold text-emerald-800">
+                                          {typeof ri.hargaRealisasi === 'number'
+                                            ? formatRupiah(ri.hargaRealisasi)
+                                            : '-'}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                </tbody>
+                                {(maminInfo.estimasiTotal !== undefined ||
+                                  maminInfo.hargaRealisasi !== undefined) && (
+                                  <tfoot>
+                                    <tr className="bg-slate-50 font-bold">
+                                      <td
+                                        colSpan={3}
+                                        className="border border-slate-300 px-2 py-1 text-right"
+                                      >
+                                        Total Rincian Mamin
+                                      </td>
+                                      <td className="border border-slate-300 px-2 py-1 text-right">
+                                        {maminInfo.estimasiTotal !== undefined
+                                          ? `Est. ${formatRupiah(maminInfo.estimasiTotal)}`
+                                          : '-'}
+                                      </td>
+                                      <td className="border border-slate-300 px-2 py-1 text-right text-emerald-800">
+                                        {maminInfo.hargaRealisasi !== undefined
+                                          ? formatRupiah(maminInfo.hargaRealisasi)
+                                          : '-'}
+                                      </td>
+                                    </tr>
+                                  </tfoot>
+                                )}
+                              </table>
+                            </td>
+                          </tr>
+                        ) : (
+                          maminInfo.isActive &&
                           (maminInfo.jumlahPax !== undefined ||
                             maminInfo.hargaPerPax !== undefined ||
                             maminInfo.hargaRealisasi !== undefined) && (
@@ -1409,7 +1561,8 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                   : '-'}
                               </td>
                             </tr>
-                          )}
+                          )
+                        )}
                         <tr>
                           <td className="border border-slate-800 p-2 font-bold bg-slate-50">
                             Pelaksanaan &amp; Skema

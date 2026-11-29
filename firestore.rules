@@ -477,20 +477,26 @@ service cloud.firestore {
           'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax',
+          'ownerId', 'kodeRekening', 'uraian', 'subKegiatan', 'tahunAnggaran', 'paguAnggaran',
+          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'maminRincian',
           'catatan', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == 'internal_wasdal'
         && data.kodeRekening is string && data.kodeRekening.size() >= 1 && data.kodeRekening.size() <= 100
         && data.uraian is string && data.uraian.size() >= 1 && data.uraian.size() <= 300
+        && (!('subKegiatan' in data) || (data.subKegiatan is string && data.subKegiatan.size() <= 300))
         && data.tahunAnggaran is int && data.tahunAnggaran >= 2000 && data.tahunAnggaran <= 2100
         && (data.paguAnggaran is int || data.paguAnggaran is float)
         && data.paguAnggaran >= 0 && data.paguAnggaran <= 1000000000000
         && (!('isMakananMinuman' in data) || data.isMakananMinuman is bool)
         && (!('jumlahPax' in data) || (data.jumlahPax is int && data.jumlahPax >= 1 && data.jumlahPax <= 1000000))
         && (!('hargaPerPax' in data) || ((data.hargaPerPax is int || data.hargaPerPax is float) && data.hargaPerPax >= 0 && data.hargaPerPax <= 1000000000))
+        && (!('maminRincian' in data) || (
+          data.maminRincian is list
+          && data.maminRincian.size() <= 30
+          && (data.maminRincian.size() == 0 || data.maminRincian[0] is map)
+        ))
         && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 1000))
         && data.dibuatOlehId is string && data.dibuatOlehId.size() >= 1 && data.dibuatOlehId.size() <= 128
         && data.dibuatOlehNama is string && data.dibuatOlehNama.size() >= 1 && data.dibuatOlehNama.size() <= 150
@@ -515,8 +521,8 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'catatan', 'updatedAt'
+          'kodeRekening', 'uraian', 'subKegiatan', 'tahunAnggaran', 'paguAnggaran',
+          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'maminRincian', 'catatan', 'updatedAt'
         ]);
       allow delete: if isValidId(rekeningId) && isInternalWorkspaceDoc(resource.data);
     }
@@ -531,7 +537,7 @@ service cloud.firestore {
           'ownerId', 'rekeningId', 'kodeRekening', 'namaRekening',
           'namaKegiatan', 'subKegiatan', 'pekerjaan', 'jenisPelaksanaan', 'skemaKontrak',
           'tahunAnggaran', 'nilaiAnggaran', 'hps', 'nilaiKontrak',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi',
+          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
           'tanggalMulai', 'durasiHariKerja', 'tenggatWaktu', 'tanggalSelesai',
           'skemaPembayaran', 'terminPencairan', 'statusPencairan', 'tanggalPencairan', 'mekanismePencairan',
           'kodeRup', 'nomorKontrak', 'penyedia', 'picNama', 'catatan', 'tahapan',
@@ -556,6 +562,11 @@ service cloud.firestore {
         && (!('jumlahPax' in data) || (data.jumlahPax is int && data.jumlahPax >= 1 && data.jumlahPax <= 1000000))
         && (!('hargaPerPax' in data) || ((data.hargaPerPax is int || data.hargaPerPax is float) && data.hargaPerPax >= 0 && data.hargaPerPax <= 1000000000))
         && (!('hargaRealisasi' in data) || ((data.hargaRealisasi is int || data.hargaRealisasi is float) && data.hargaRealisasi >= 0 && data.hargaRealisasi <= 1000000000000))
+        && (!('maminPemakaian' in data) || (
+          data.maminPemakaian is list
+          && data.maminPemakaian.size() <= 30
+          && (data.maminPemakaian.size() == 0 || data.maminPemakaian[0] is map)
+        ))
         && data.tanggalMulai is string && data.tanggalMulai.size() >= 4 && data.tanggalMulai.size() <= 40
         && (!('durasiHariKerja' in data) || (data.durasiHariKerja is int && data.durasiHariKerja >= 1 && data.durasiHariKerja <= 1825))
         && data.tenggatWaktu is string && data.tenggatWaktu.size() >= 4 && data.tenggatWaktu.size() <= 40
@@ -606,7 +617,7 @@ service cloud.firestore {
           'rekeningId', 'kodeRekening', 'namaRekening',
           'namaKegiatan', 'subKegiatan', 'pekerjaan', 'jenisPelaksanaan', 'skemaKontrak',
           'tahunAnggaran', 'nilaiAnggaran', 'hps', 'nilaiKontrak',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi',
+          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
           'tanggalMulai', 'durasiHariKerja', 'tenggatWaktu', 'tanggalSelesai',
           'skemaPembayaran', 'terminPencairan', 'statusPencairan', 'tanggalPencairan', 'mekanismePencairan',
           'kodeRup', 'nomorKontrak', 'penyedia', 'picNama', 'catatan', 'tahapan', 'updatedAt'

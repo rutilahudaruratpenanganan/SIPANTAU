@@ -544,6 +544,11 @@
           "maxLength": 300,
           "description": "Uraian / nama rekening belanja"
         },
+        "subKegiatan": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Nama sub kegiatan induk dari kode rekening belanja (opsional)"
+        },
         "tahunAnggaran": {
           "type": "integer",
           "description": "Tahun anggaran rekening (2000-2100)"
@@ -563,6 +568,10 @@
         "hargaPerPax": {
           "type": "number",
           "description": "Harga satuan per pax batas tertinggi SHS Perpres No. 33 Tahun 2020 (Rp)"
+        },
+        "maminRincian": {
+          "type": "array",
+          "description": "Daftar 1-30 rincian komponen kuota Makanan dan Minuman (uraian, spesifikasi, volume, satuan, hargaSatuan)"
         },
         "catatan": {
           "type": "string",
@@ -681,6 +690,10 @@
         "hargaRealisasi": {
           "type": "number",
           "description": "Total harga realisasi riil (At Cost) belanja Makanan dan Minuman dalam Rupiah (Rp) sesuai SPJ/kuitansi"
+        },
+        "maminPemakaian": {
+          "type": "array",
+          "description": "Daftar 1-30 rincian pemakaian komponen Makanan dan Minuman per kegiatan (rekeningRincianId, uraian, spesifikasi, volume, satuan, hargaSatuan, hargaRealisasi)"
         },
         "tanggalMulai": {
           "type": "string",

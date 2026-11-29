@@ -7,6 +7,8 @@ import {
   SKEMA_PEMBAYARAN_LIST,
   STATUS_PENCAIRAN_LIST,
   TEMPLATE_TAHAPAN_PEKERJAAN,
+  MAX_MAMIN_RINCIAN,
+  SATUAN_MAMIN_PRESETS,
   addCalendarDaysIso,
   buildDefaultTerminPencairan,
   buildPekerjaanCsvContent,
@@ -14,7 +16,10 @@ import {
   buildTemplateTahapan,
   calculatePekerjaanStats,
   computePaketProgress,
+  computeRekeningMaminTotals,
   countCalendarDaysBetweenIso,
+  createMaminRincianId,
+  extractSubKegiatanPrefix,
   filterPaketPekerjaan,
   filterRekeningByTahun,
   formatRupiah,
@@ -25,11 +30,14 @@ import {
   getAvailableTahunAnggaran,
   getPaketDurasiHariKerja,
   getPaketTahunAnggaran,
+  groupRekeningSummariesBySubKegiatan,
   isKodeRekeningMakananMinuman,
   isPaketMakananMinuman,
   isRekeningMakananMinuman,
   isTextMakananMinuman,
   normalizeKodeRekening,
+  normalizeMaminPemakaian,
+  normalizeMaminRincian,
   normalizeTahapanOrder,
   normalizeTerminOrder,
   parseRupiahInput,
@@ -1379,5 +1387,456 @@ test('Kelola Kode Rekening Makanan dan Minuman: 1 Rekening = 1 Pagu & 1 Kuota Pa
   assert.equal(rollover.candidates[0].paguAnggaran, 245000000);
 });
 
+test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): validation, shared per-item quota, SHS check, search/CSV, and rollover', () => {
+  assert.equal(MAX_MAMIN_RINCIAN, 30);
+  assert.equal(SATUAN_MAMIN_PRESETS.includes('Orang'), true);
+  assert.equal(SATUAN_MAMIN_PRESETS.includes('Dus'), true);
 
+  const dpaItems = normalizeMaminRincian([
+    {
+      id: 'item-fullday',
+      uraian: 'Full Day Golongan F',
+      spesifikasi: 'Biaya Full Day Golongan F',
+      volume: 150,
+      satuan: 'Orang',
+      hargaSatuan: 120000,
+    },
+    {
+      id: 'item-nasidus',
+      uraian: 'Nasi Dus',
+      spesifikasi: 'Keperluan Makanan dan Minuman',
+      volume: 350,
+      satuan: 'Dus',
+      hargaSatuan: 45000,
+    },
+    {
+      id: 'item-snack',
+      uraian: 'SNACK',
+      spesifikasi: 'Keperluan Makanan dan Minuman',
+      volume: 500,
+      satuan: 'Dus',
+      hargaSatuan: 20000,
+    },
+  ]);
 
+  const totals = computeRekeningMaminTotals(dpaItems);
+  assert.equal(totals.itemCount, 3);
+  assert.equal(totals.totalVolume, 1000);
+  assert.equal(totals.summaryLabel, '150 Orang · 850 Dus');
+  assert.equal(totals.hasPricedItem, true);
+  // 150*120000 + 350*45000 + 500*20000 = 18.000.000 + 15.750.000 + 10.000.000 = 43.750.000
+  assert.equal(totals.estimasiPagu, 43750000);
+
+  // Validation rejects blank uraian / volume < 1 / blank satuan in Rekening rows
+  assert.equal(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.01.01.0052',
+        uraian: 'Belanja Makanan dan Minuman Rapat',
+        tahunAnggaran: 2026,
+        paguAnggaran: 43750000,
+        isMakananMinuman: true,
+        maminRincian: [{ id: 'x1', uraian: '   ', volume: 10, satuan: 'Orang' }],
+      },
+      []
+    ),
+    'Baris Mamin #1: Uraian komponen makanan & minuman wajib diisi.'
+  );
+  assert.equal(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.01.01.0052',
+        uraian: 'Belanja Makanan dan Minuman Rapat',
+        tahunAnggaran: 2026,
+        paguAnggaran: 43750000,
+        isMakananMinuman: true,
+        maminRincian: [{ id: 'x1', uraian: 'Nasi Dus', volume: 0, satuan: 'Dus' }],
+      },
+      []
+    ),
+    'Baris Mamin #1 (Nasi Dus): Volume kuota wajib diisi minimal 1 Dus.'
+  );
+  assert.equal(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.01.01.0052',
+        uraian: 'Belanja Makanan dan Minuman Rapat',
+        tahunAnggaran: 2026,
+        paguAnggaran: 43750000,
+        isMakananMinuman: true,
+        maminRincian: dpaItems,
+      },
+      []
+    ),
+    null
+  );
+
+  const rekMaminDpa: RekeningAnggaran = {
+    id: 'rek-dpa-mamin',
+    kodeRekening: '5.1.02.01.01.0052',
+    uraian: 'Belanja Makanan dan Minuman Rapat',
+    tahunAnggaran: 2026,
+    paguAnggaran: 43750000,
+    isMakananMinuman: true,
+    jumlahPax: 1000,
+    maminRincian: dpaItems,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-10',
+    updatedAt: '2026-01-10',
+  };
+
+  // Validate per-item paket usage
+  const stages = buildTemplateTahapan('Badan Usaha');
+  assert.equal(
+    validatePaketPekerjaanInput({
+      namaKegiatan: 'Rapat Koordinasi',
+      subKegiatan: 'Makan Minum',
+      jenisPelaksanaan: 'Badan Usaha',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 43750000,
+      tanggalMulai: '2026-03-01',
+      durasiHariKerja: 2,
+      tenggatWaktu: '2026-03-02',
+      tahapan: stages,
+      isMakananMinuman: true,
+      maminPemakaian: [
+        {
+          id: 'pm-err',
+          rekeningRincianId: 'item-nasidus',
+          uraian: 'Nasi Dus',
+          volume: 0,
+          satuan: 'Dus',
+        },
+      ],
+    }),
+    'Item Mamin #1 (Nasi Dus): Volume pemakaian wajib diisi minimal 1 Dus.'
+  );
+
+  const keg1: PaketPekerjaan = {
+    id: 'pkt-dpa-1',
+    rekeningId: rekMaminDpa.id,
+    kodeRekening: rekMaminDpa.kodeRekening,
+    namaRekening: rekMaminDpa.uraian,
+    namaKegiatan: 'Fasilitasi Perumahan',
+    subKegiatan: 'Rapat Full Day Pertelaan',
+    jenisPelaksanaan: 'Badan Usaha',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: 43750000,
+    nilaiKontrak: 10900000,
+    isMakananMinuman: true,
+    maminPemakaian: normalizeMaminPemakaian([
+      {
+        id: 'pm-1a',
+        rekeningRincianId: 'item-fullday',
+        uraian: 'Full Day Golongan F',
+        spesifikasi: 'Biaya Full Day Golongan F',
+        volume: 50,
+        satuan: 'Orang',
+        hargaSatuan: 120000,
+        hargaRealisasi: 5800000,
+      },
+      {
+        id: 'pm-1b',
+        rekeningRincianId: 'item-nasidus',
+        uraian: 'Nasi Dus',
+        spesifikasi: 'Keperluan Makanan dan Minuman',
+        volume: 80,
+        satuan: 'Dus',
+        hargaSatuan: 45000,
+        hargaRealisasi: 3400000,
+      },
+      {
+        id: 'pm-1c',
+        rekeningRincianId: 'item-snack',
+        uraian: 'SNACK',
+        spesifikasi: 'Keperluan Makanan dan Minuman',
+        volume: 100,
+        satuan: 'Dus',
+        hargaSatuan: 20000,
+        hargaRealisasi: 1700000,
+      },
+    ]),
+    tanggalMulai: '2026-03-01',
+    tenggatWaktu: '2026-03-02',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-03-01',
+    updatedAt: '2026-03-01',
+  };
+
+  const keg2: PaketPekerjaan = {
+    ...keg1,
+    id: 'pkt-dpa-2',
+    subKegiatan: 'Rapat Teknis Rusunawa',
+    nilaiKontrak: 4950000,
+    maminPemakaian: normalizeMaminPemakaian([
+      {
+        id: 'pm-2a',
+        rekeningRincianId: 'item-nasidus',
+        uraian: 'Nasi Dus',
+        spesifikasi: 'Keperluan Makanan dan Minuman',
+        volume: 60,
+        satuan: 'Dus',
+        hargaSatuan: 45000,
+        hargaRealisasi: 2850000, // Exceeds 60*45000 = 2.700.000 SHS!
+      },
+      {
+        id: 'pm-2b',
+        rekeningRincianId: 'item-snack',
+        uraian: 'SNACK',
+        spesifikasi: 'Keperluan Makanan dan Minuman',
+        volume: 120,
+        satuan: 'Dus',
+        hargaSatuan: 20000,
+        hargaRealisasi: 2100000,
+      },
+    ]),
+  };
+
+  // Multi-row Mamin summary per activity
+  const sumKeg1 = summarizeMakananMinuman(keg1);
+  assert.equal(sumKeg1.isActive, true);
+  assert.equal(sumKeg1.rincianItems.length, 3);
+  assert.equal(sumKeg1.satuanSummary, '50 Orang · 180 Dus');
+  // 50*120k + 80*45k + 100*20k = 6.000.000 + 3.600.000 + 2.000.000 = 11.600.000
+  assert.equal(sumKeg1.estimasiTotal, 11600000);
+  // 5.800.000 + 3.400.000 + 1.700.000 = 10.900.000
+  assert.equal(sumKeg1.hargaRealisasi, 10900000);
+  assert.equal(sumKeg1.melebihiEstimasi, false);
+  assert.equal(sumKeg1.hasExceedingItemShs, false);
+
+  const sumKeg2 = summarizeMakananMinuman(keg2);
+  assert.equal(sumKeg2.hasExceedingItemShs, true);
+  assert.equal(sumKeg2.melebihiHargaPerPax, true);
+
+  // Shared per-item quota accounting across keg1 & keg2 without double-counting Pagu
+  const [rekSum] = summarizeRekeningAnggaran([rekMaminDpa], [keg1, keg2], '2026-04-01');
+  assert.equal(rekSum.jumlahPaket, 2);
+  assert.equal(rekSum.totalPaxTerpakai, 410);
+  assert.equal(rekSum.sisaPax, 590);
+  assert.equal(rekSum.isOverPax, false);
+  assert.equal(rekSum.rincianUsage.length, 3);
+  assert.equal(rekSum.rincianUsage[0].item.uraian, 'Full Day Golongan F');
+  assert.equal(rekSum.rincianUsage[0].terpakai, 50);
+  assert.equal(rekSum.rincianUsage[0].sisa, 100);
+  assert.equal(rekSum.rincianUsage[1].item.uraian, 'Nasi Dus');
+  assert.equal(rekSum.rincianUsage[1].terpakai, 140);
+  assert.equal(rekSum.rincianUsage[1].sisa, 210);
+  assert.equal(rekSum.rincianUsage[2].item.uraian, 'SNACK');
+  assert.equal(rekSum.rincianUsage[2].terpakai, 220);
+  assert.equal(rekSum.rincianUsage[2].sisa, 280);
+  assert.equal(rekSum.totalHargaRealisasiMamin, 10900000 + 4950000);
+
+  const stats = calculatePekerjaanStats([keg1, keg2], '2026-04-01', [rekMaminDpa]);
+  assert.equal(stats.totalAnggaran, 43750000);
+  assert.equal(stats.jumlahRekeningUnik, 1);
+
+  // Over-quota on ONE specific component triggers isOverPax even if aggregate volume < 1000!
+  const kegOverFullDay: PaketPekerjaan = {
+    ...keg1,
+    id: 'pkt-dpa-over',
+    maminPemakaian: [
+      {
+        id: 'pm-over',
+        rekeningRincianId: 'item-fullday',
+        uraian: 'Full Day Golongan F',
+        volume: 110, // 50 + 110 = 160 > 150 Orang quota! (total overall volume 520 < 1000)
+        satuan: 'Orang',
+      },
+    ],
+  };
+  const [rekOverItem] = summarizeRekeningAnggaran(
+    [rekMaminDpa],
+    [keg1, keg2, kegOverFullDay],
+    '2026-04-01'
+  );
+  assert.equal(rekOverItem.totalPaxTerpakai, 520);
+  assert.equal(rekOverItem.rincianUsage[0].terpakai, 160);
+  assert.equal(rekOverItem.rincianUsage[0].sisa, -10);
+  assert.equal(rekOverItem.rincianUsage[0].isOverQuota, true);
+  assert.equal(rekOverItem.isOverPax, true);
+
+  // Filter search matches item uraian, spesifikasi, and "50 orang", and CSV exports 'Rincian Item Mamin'
+  assert.equal(
+    filterPaketPekerjaan([keg1, keg2], { searchQuery: 'Full Day Golongan F' }, '2026-04-01', [rekMaminDpa]).length,
+    1
+  );
+  assert.equal(
+    filterPaketPekerjaan([keg1, keg2], { searchQuery: '50 orang' }, '2026-04-01', [rekMaminDpa]).length,
+    1
+  );
+  const csv = buildPekerjaanCsvContent([keg1], '2026-04-01', [rekMaminDpa]);
+  assert.equal(csv.includes('Rincian Item Mamin'), true);
+  assert.equal(csv.includes('Full Day Golongan F: 50 Orang'), true);
+  assert.equal(csv.includes('Nasi Dus: 80 Dus'), true);
+  assert.equal(csv.includes('SNACK: 100 Dus'), true);
+
+  // Rollover TA 2026 -> TA 2027 clones maminRincian with fresh IDs
+  const rolloverDpa = buildRolloverRekeningPreview([rekMaminDpa], 2026, 2027, true);
+  assert.equal(rolloverDpa.candidates.length, 1);
+  assert.equal(rolloverDpa.candidates[0].maminRincian?.length, 3);
+  assert.notEqual(rolloverDpa.candidates[0].maminRincian?.[0].id, 'item-fullday');
+  assert.equal(rolloverDpa.candidates[0].maminRincian?.[0].uraian, 'Full Day Golongan F');
+  assert.equal(rolloverDpa.candidates[0].maminRincian?.[1].volume, 350);
+  assert.equal(rolloverDpa.candidates[0].maminRincian?.[2].satuan, 'Dus');
+
+  assert.equal(typeof createMaminRincianId(1), 'string');
+});
+
+test('Pengelompokan Rekap Kode Rekening per Sub Kegiatan, resolusi otomatis 0-keg via prefix, dan rollover subKegiatan', () => {
+  assert.equal(extractSubKegiatanPrefix('1.04.02.2.05.0001 5.1.02.02.001.00029'), '1.04.02.2.05.0001');
+  assert.equal(extractSubKegiatanPrefix('1.04.02.2.06.0003 5.2.02.01.001.00024'), '1.04.02.2.06.0003');
+  assert.equal(extractSubKegiatanPrefix('5.1.02.02.01.0029'), '');
+
+  const rekList: RekeningAnggaran[] = [
+    {
+      id: 'rk-05-ahli',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+      uraian: 'Belanja Jasa Tenaga Ahli',
+      tahunAnggaran: 2026,
+      paguAnggaran: 883910625,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+    {
+      id: 'rk-05-mamin',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00052',
+      uraian: 'Belanja Makanan dan Minuman Rapat Full Day',
+      subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan Rumah Susun',
+      tahunAnggaran: 2026,
+      paguAnggaran: 93600000,
+      isMakananMinuman: true,
+      jumlahPax: 360,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+    {
+      id: 'rk-06-pengawasan',
+      kodeRekening: '1.04.02.2.06.0003 5.1.02.02.008.00019',
+      uraian: 'Belanja Jasa Konsultansi Pengawasan Rekayasa',
+      tahunAnggaran: 2026,
+      paguAnggaran: 369188320,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+    {
+      id: 'rk-06-atk-0keg',
+      kodeRekening: '1.04.02.2.06.0003 5.2.02.01.001.00024',
+      uraian: 'Belanja Alat/Bahan untuk Kegiatan Kantor',
+      tahunAnggaran: 2026,
+      paguAnggaran: 23310000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+    {
+      id: 'rk-unassigned',
+      kodeRekening: '5.1.02.02.01.0099',
+      uraian: 'Belanja Lainnya Tanpa Sub Kegiatan',
+      tahunAnggaran: 2026,
+      paguAnggaran: 15000000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+  ];
+
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const packets: PaketPekerjaan[] = [
+    {
+      id: 'pk-1',
+      rekeningId: 'rk-05-ahli',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+      namaRekening: 'Belanja Jasa Tenaga Ahli',
+      namaKegiatan: 'Keg A',
+      subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan Rumah Susun',
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 883910625,
+      nilaiKontrak: 100000000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: stages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+    {
+      id: 'pk-2',
+      rekeningId: 'rk-06-pengawasan',
+      kodeRekening: '1.04.02.2.06.0003 5.1.02.02.008.00019',
+      namaRekening: 'Belanja Jasa Konsultansi Pengawasan Rekayasa',
+      namaKegiatan: 'Keg B',
+      subKegiatan: 'Pengumpulan Data Kepemilikan Bangunan Gedung',
+      jenisPelaksanaan: 'Badan Usaha',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 369188320,
+      nilaiKontrak: 200000000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: stages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+  ];
+
+  const summaries = summarizeRekeningAnggaran(rekList, packets, '2026-03-01');
+  const atk0Keg = summaries.find((s) => s.rekening.id === 'rk-06-atk-0keg')!;
+  assert.equal(atk0Keg.jumlahPaket, 0);
+  assert.equal(atk0Keg.subKegiatanPrefix, '1.04.02.2.06.0003');
+  // 0 keg rekening automatically resolves Sub Kegiatan from sibling packet sharing prefix 1.04.02.2.06.0003!
+  assert.equal(atk0Keg.subKegiatanLabel, 'Pengumpulan Data Kepemilikan Bangunan Gedung');
+
+  const groups = groupRekeningSummariesBySubKegiatan(summaries);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].colorIndex, 0);
+  assert.equal(groups[1].colorIndex, 1);
+  assert.equal(groups[2].colorIndex, 2);
+
+  // Sorted by prefix: 1.04.02.2.05.0001 -> 1.04.02.2.06.0003 -> __unassigned__ last
+  assert.equal(groups[0].subKegiatan, 'Fasilitasi Pengelolaan Kelembagaan Rumah Susun');
+  assert.equal(groups[0].items.length, 2);
+  assert.equal(groups[0].totalPagu, 883910625 + 93600000);
+  assert.equal(groups[0].totalKontrak, 100000000);
+  assert.equal(groups[0].totalKegiatan, 1);
+
+  assert.equal(groups[1].subKegiatan, 'Pengumpulan Data Kepemilikan Bangunan Gedung');
+  assert.equal(groups[1].items.length, 2); // Both pengawasan and 0-keg ATK are grouped together!
+  assert.equal(groups[1].totalPagu, 369188320 + 23310000);
+
+  assert.equal(groups[2].groupKey, '__unassigned__');
+  assert.equal(groups[2].subKegiatan, 'Belum Ada Sub Kegiatan');
+
+  // Validation maxLength on subKegiatan
+  assert.notEqual(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.02.01.0099',
+        uraian: 'Uji Panjang',
+        subKegiatan: 'A'.repeat(301),
+        tahunAnggaran: 2026,
+        paguAnggaran: 1000000,
+      },
+      []
+    ),
+    null
+  );
+
+  // Rollover preserves subKegiatan
+  const rollover = buildRolloverRekeningPreview(rekList, 2026, 2027, true);
+  const rolledMamin = rollover.candidates.find((c) => c.sourceRekeningId === 'rk-05-mamin')!;
+  assert.equal(rolledMamin.subKegiatan, 'Fasilitasi Pengelolaan Kelembagaan Rumah Susun');
+});
