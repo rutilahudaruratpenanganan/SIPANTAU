@@ -406,6 +406,26 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                         {formatRupiah(Math.abs(item.sisaPagu))}
                       </span>
                     </div>
+                    {item.isMakananMinuman && (item.kuotaPax !== undefined || item.totalPaxTerpakai > 0) && (
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums bg-amber-50/80 border border-amber-200 rounded-md px-2 py-1 text-amber-950">
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                          {item.kuotaPax !== undefined
+                            ? `Kuota: ${item.totalPaxTerpakai.toLocaleString('id-ID')}/${item.kuotaPax.toLocaleString('id-ID')} pax`
+                            : `Terpakai: ${item.totalPaxTerpakai.toLocaleString('id-ID')} pax`}
+                        </span>
+                        {item.sisaPax !== undefined && (
+                          <span
+                            className={`font-bold ${
+                              item.isOverPax ? 'text-rose-700' : 'text-amber-900'
+                            }`}
+                          >
+                            Sisa: {item.isOverPax ? '-' : ''}
+                            {Math.abs(item.sisaPax).toLocaleString('id-ID')} pax
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                       <div
                         className={`h-full transition-all ${
@@ -416,6 +436,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                     </div>
                     <div className="text-[10px] text-slate-500 font-mono tabular-nums">
                       Terpakai Kontrak: {formatRupiah(item.totalNilaiKontrak)} ({item.serapanPersen}%)
+                      {item.hargaPerPax !== undefined ? ` · SHS ${formatRupiah(item.hargaPerPax)}/pax` : ''}
                     </div>
                   </button>
                 );

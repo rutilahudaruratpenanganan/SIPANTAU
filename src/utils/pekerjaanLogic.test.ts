@@ -27,6 +27,7 @@ import {
   getPaketTahunAnggaran,
   isKodeRekeningMakananMinuman,
   isPaketMakananMinuman,
+  isRekeningMakananMinuman,
   isTextMakananMinuman,
   normalizeKodeRekening,
   normalizeTahapanOrder,
@@ -1244,6 +1245,138 @@ test('Belanja Makanan dan Minuman: SIPD detection, Perpres 33/2020 SHS & At Cost
   assert.equal(csv.includes('Harga Realisasi Mamin At Cost (Rp)'), true);
   assert.equal(csv.includes('4500000'), true);
   assert.equal(csv.includes('4250000'), true);
+});
+
+test('Kelola Kode Rekening Makanan dan Minuman: 1 Rekening = 1 Pagu & 1 Kuota Pax per Tahun Anggaran + Rollover', () => {
+  const maminRek2026: RekeningAnggaran = {
+    id: 'rek-mamin-2026',
+    kodeRekening: '5.1.02.01.001.00052',
+    uraian: 'Belanja Makanan dan Minuman Rapat Full Day',
+    tahunAnggaran: 2026,
+    paguAnggaran: 245000000,
+    isMakananMinuman: true,
+    jumlahPax: 4900,
+    hargaPerPax: 50000,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-10',
+    updatedAt: '2026-01-10',
+  };
+
+  assert.equal(isRekeningMakananMinuman(maminRek2026), true);
+  assert.equal(
+    isRekeningMakananMinuman({
+      kodeRekening: '5.1.02.02.01.0029',
+      uraian: 'Belanja Jasa Konsultansi',
+      isMakananMinuman: undefined,
+    }),
+    false
+  );
+
+  // Validation enforces >= 1 pax when Mamin rekening flag is active
+  assert.equal(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.01.01.0053',
+        uraian: 'Belanja Makanan dan Minuman Jamuan Tamu',
+        tahunAnggaran: 2026,
+        paguAnggaran: 50000000,
+        isMakananMinuman: true,
+        jumlahPax: 0,
+        hargaPerPax: 50000,
+      },
+      [maminRek2026]
+    ),
+    'Kuota Jumlah Pax untuk rekening makanan dan minuman wajib diisi minimal 1 pax.'
+  );
+  assert.equal(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.01.01.0053',
+        uraian: 'Belanja Makanan dan Minuman Jamuan Tamu',
+        tahunAnggaran: 2026,
+        paguAnggaran: 50000000,
+        isMakananMinuman: true,
+        jumlahPax: 1000,
+        hargaPerPax: 50000,
+      },
+      [maminRek2026]
+    ),
+    null
+  );
+
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const kegiatan1: PaketPekerjaan = {
+    id: 'pkt-m1',
+    rekeningId: maminRek2026.id,
+    kodeRekening: maminRek2026.kodeRekening,
+    namaRekening: maminRek2026.uraian,
+    namaKegiatan: 'Fasilitasi Perumahan',
+    subKegiatan: 'Rapat Koordinasi Triwulan I',
+    jenisPelaksanaan: 'Badan Usaha',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: 245000000,
+    nilaiKontrak: 4800000,
+    isMakananMinuman: true,
+    jumlahPax: 100,
+    hargaPerPax: 50000,
+    hargaRealisasi: 4800000,
+    tanggalMulai: '2026-03-01',
+    tenggatWaktu: '2026-03-05',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-03-01',
+    updatedAt: '2026-03-01',
+  };
+  const kegiatan2: PaketPekerjaan = {
+    ...kegiatan1,
+    id: 'pkt-m2',
+    subKegiatan: 'Rapat Koordinasi Triwulan II',
+    jumlahPax: 150,
+    nilaiKontrak: 7200000,
+    hargaRealisasi: 7200000,
+  };
+
+  // Multi-kegiatan share the exact same 1x Pagu & 1x Kuota Pax without double-counting
+  const [summary] = summarizeRekeningAnggaran([maminRek2026], [kegiatan1, kegiatan2], '2026-04-01');
+  assert.equal(summary.isMakananMinuman, true);
+  assert.equal(summary.jumlahPaket, 2);
+  assert.equal(summary.kuotaPax, 4900);
+  assert.equal(summary.totalPaxTerpakai, 250);
+  assert.equal(summary.sisaPax, 4650);
+  assert.equal(summary.isOverPax, false);
+  assert.equal(summary.totalNilaiKontrak, 12000000);
+  assert.equal(summary.sisaPagu, 233000000);
+  assert.equal(summary.totalHargaRealisasiMamin, 12000000);
+
+  const overallStats = calculatePekerjaanStats([kegiatan1, kegiatan2], '2026-04-01', [maminRek2026]);
+  assert.equal(overallStats.totalAnggaran, 245000000);
+  assert.equal(overallStats.jumlahRekeningUnik, 1);
+
+  // Over-pax detection when total pax exceeds Kuota Pax
+  const kegiatan3: PaketPekerjaan = {
+    ...kegiatan1,
+    id: 'pkt-m3',
+    jumlahPax: 4700,
+    nilaiKontrak: 235000000,
+  };
+  const [overSummary] = summarizeRekeningAnggaran(
+    [maminRek2026],
+    [kegiatan1, kegiatan2, kegiatan3],
+    '2026-04-01'
+  );
+  assert.equal(overSummary.totalPaxTerpakai, 4950);
+  assert.equal(overSummary.sisaPax, -50);
+  assert.equal(overSummary.isOverPax, true);
+
+  // Rollover TA 2026 -> TA 2027 carries Mamin kuota pax & harga/pax SHS
+  const rollover = buildRolloverRekeningPreview([maminRek2026], 2026, 2027, true);
+  assert.equal(rollover.candidates.length, 1);
+  assert.equal(rollover.candidates[0].isMakananMinuman, true);
+  assert.equal(rollover.candidates[0].jumlahPax, 4900);
+  assert.equal(rollover.candidates[0].hargaPerPax, 50000);
+  assert.equal(rollover.candidates[0].paguAnggaran, 245000000);
 });
 
 

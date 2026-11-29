@@ -1659,7 +1659,30 @@ export interface RekeningAnggaranMutationPayload {
   uraian: string;
   tahunAnggaran: number;
   paguAnggaran: number;
+  isMakananMinuman?: boolean;
+  jumlahPax?: number;
+  hargaPerPax?: number;
   catatan?: string;
+}
+
+function sanitizeRekeningMaminFields(input: RekeningAnggaranMutationPayload): {
+  isMakananMinuman?: boolean;
+  jumlahPax?: number;
+  hargaPerPax?: number;
+} {
+  const isMakananMinuman =
+    typeof input.isMakananMinuman === 'boolean' ? input.isMakananMinuman : undefined;
+  const jumlahPax =
+    isMakananMinuman !== false &&
+    typeof input.jumlahPax === 'number' &&
+    Number.isFinite(input.jumlahPax)
+      ? Math.max(1, Math.min(1_000_000, Math.round(input.jumlahPax)))
+      : undefined;
+  const hargaPerPaxRaw =
+    isMakananMinuman !== false ? clampMoney(input.hargaPerPax) : undefined;
+  const hargaPerPax =
+    hargaPerPaxRaw !== undefined ? Math.min(1_000_000_000, hargaPerPaxRaw) : undefined;
+  return { isMakananMinuman, jumlahPax, hargaPerPax };
 }
 
 function docToRekeningAnggaran(
@@ -1675,6 +1698,10 @@ function docToRekeningAnggaran(
         ? data.tahunAnggaran
         : new Date().getFullYear(),
     paguAnggaran: typeof data.paguAnggaran === 'number' ? data.paguAnggaran : 0,
+    isMakananMinuman:
+      typeof data.isMakananMinuman === 'boolean' ? data.isMakananMinuman : undefined,
+    jumlahPax: typeof data.jumlahPax === 'number' ? data.jumlahPax : undefined,
+    hargaPerPax: typeof data.hargaPerPax === 'number' ? data.hargaPerPax : undefined,
     catatan: (data.catatan as string | undefined) || undefined,
     dibuatOlehId: (data.dibuatOlehId as string) || '',
     dibuatOlehNama: (data.dibuatOlehNama as string) || '',
@@ -1724,6 +1751,7 @@ export async function createRekeningAnggaranDb(
     Math.min(2100, Math.round(Number(input.tahunAnggaran) || new Date().getFullYear()))
   );
   const cleanPagu = clampMoney(input.paguAnggaran) ?? 0;
+  const mamin = sanitizeRekeningMaminFields(input);
   const cleanCatatan = input.catatan?.trim()
     ? clampStr(input.catatan, LIMITS.CATATAN_REKENING)
     : undefined;
@@ -1742,6 +1770,15 @@ export async function createRekeningAnggaranDb(
     updatedAt: serverTimestamp(),
   };
 
+  if (mamin.isMakananMinuman !== undefined) {
+    payload.isMakananMinuman = mamin.isMakananMinuman;
+  }
+  if (mamin.jumlahPax !== undefined) {
+    payload.jumlahPax = mamin.jumlahPax;
+  }
+  if (mamin.hargaPerPax !== undefined) {
+    payload.hargaPerPax = mamin.hargaPerPax;
+  }
   if (cleanCatatan) {
     payload.catatan = cleanCatatan;
   }
@@ -1755,6 +1792,9 @@ export async function createRekeningAnggaranDb(
       uraian: cleanUraian,
       tahunAnggaran: cleanTahun,
       paguAnggaran: cleanPagu,
+      isMakananMinuman: mamin.isMakananMinuman,
+      jumlahPax: mamin.jumlahPax,
+      hargaPerPax: mamin.hargaPerPax,
       catatan: cleanCatatan,
       dibuatOlehId: cleanCreatorId,
       dibuatOlehNama: cleanCreatorNama,
@@ -1792,6 +1832,7 @@ export async function createRekeningAnggaranBatchDb(
           Math.min(2100, Math.round(Number(input.tahunAnggaran) || new Date().getFullYear()))
         );
         const cleanPagu = clampMoney(input.paguAnggaran) ?? 0;
+        const mamin = sanitizeRekeningMaminFields(input);
         const cleanCatatan = input.catatan?.trim()
           ? clampStr(input.catatan, LIMITS.CATATAN_REKENING)
           : undefined;
@@ -1807,6 +1848,15 @@ export async function createRekeningAnggaranBatchDb(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
+        if (mamin.isMakananMinuman !== undefined) {
+          payload.isMakananMinuman = mamin.isMakananMinuman;
+        }
+        if (mamin.jumlahPax !== undefined) {
+          payload.jumlahPax = mamin.jumlahPax;
+        }
+        if (mamin.hargaPerPax !== undefined) {
+          payload.hargaPerPax = mamin.hargaPerPax;
+        }
         if (cleanCatatan) {
           payload.catatan = cleanCatatan;
         }
@@ -1818,6 +1868,9 @@ export async function createRekeningAnggaranBatchDb(
           uraian: cleanUraian,
           tahunAnggaran: cleanTahun,
           paguAnggaran: cleanPagu,
+          isMakananMinuman: mamin.isMakananMinuman,
+          jumlahPax: mamin.jumlahPax,
+          hargaPerPax: mamin.hargaPerPax,
           catatan: cleanCatatan,
           dibuatOlehId: cleanCreatorId,
           dibuatOlehNama: cleanCreatorNama,
@@ -1845,6 +1898,7 @@ export async function updateRekeningAnggaranDb(
     Math.min(2100, Math.round(Number(input.tahunAnggaran) || new Date().getFullYear()))
   );
   const cleanPagu = clampMoney(input.paguAnggaran) ?? 0;
+  const mamin = sanitizeRekeningMaminFields(input);
 
   try {
     const batch = writeBatch(db);
@@ -1853,6 +1907,10 @@ export async function updateRekeningAnggaranDb(
       uraian: cleanUraian,
       tahunAnggaran: cleanTahun,
       paguAnggaran: cleanPagu,
+      isMakananMinuman:
+        mamin.isMakananMinuman !== undefined ? mamin.isMakananMinuman : deleteField(),
+      jumlahPax: mamin.jumlahPax !== undefined ? mamin.jumlahPax : deleteField(),
+      hargaPerPax: mamin.hargaPerPax !== undefined ? mamin.hargaPerPax : deleteField(),
       catatan: input.catatan?.trim()
         ? clampStr(input.catatan, LIMITS.CATATAN_REKENING)
         : deleteField(),

@@ -906,10 +906,28 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                             {rekeningPrintSummaries.map((row) => (
                               <tr key={row.rekening.id}>
                                 <td className="border-r border-slate-800 py-1.5 px-2.5">
-                                  <span className="font-mono font-bold text-slate-900">
-                                    {row.rekening.kodeRekening}
-                                  </span>{' '}
-                                  — <span className="text-slate-700">{row.rekening.uraian}</span>
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">
+                                      {row.rekening.kodeRekening}
+                                    </span>{' '}
+                                    — <span className="text-slate-700">{row.rekening.uraian}</span>
+                                  </div>
+                                  {row.isMakananMinuman &&
+                                    (row.kuotaPax !== undefined || row.totalPaxTerpakai > 0) && (
+                                      <div className="font-mono text-[9px] text-amber-900 mt-0.5 tabular-nums">
+                                        Mamin:{' '}
+                                        {row.kuotaPax !== undefined
+                                          ? `Kuota ${row.kuotaPax.toLocaleString('id-ID')} pax`
+                                          : 'Tanpa kuota batas'}
+                                        {row.hargaPerPax !== undefined
+                                          ? ` @ ${formatRupiah(row.hargaPerPax)}/pax`
+                                          : ''}
+                                        {` · Terpakai ${row.totalPaxTerpakai.toLocaleString('id-ID')} pax`}
+                                        {row.sisaPax !== undefined
+                                          ? ` · Sisa ${row.isOverPax ? '-' : ''}${Math.abs(row.sisaPax).toLocaleString('id-ID')} pax`
+                                          : ''}
+                                      </div>
+                                    )}
                                 </td>
                                 <td className="border-r border-slate-800 py-1.5 px-2 text-center font-mono tabular-nums">
                                   {row.rekening.tahunAnggaran}

@@ -56,6 +56,7 @@ import {
   getPaketTahunAnggaran,
   getTodayLocalIso,
   isKodeRekeningMakananMinuman,
+  isRekeningMakananMinuman,
   isTextMakananMinuman,
   normalizeTahapanOrder,
   normalizeTerminOrder,
@@ -145,6 +146,12 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   );
   const [newRekPagu, setNewRekPagu] = useState<number>(0);
   const [newRekPaguText, setNewRekPaguText] = useState('');
+  const [newRekHasManualPaguEdit, setNewRekHasManualPaguEdit] = useState(false);
+  const [newRekMaminOverride, setNewRekMaminOverride] = useState<'auto' | 'manual_on' | 'manual_off'>('auto');
+  const [newRekJumlahPax, setNewRekJumlahPax] = useState<number | undefined>(undefined);
+  const [newRekJumlahPaxText, setNewRekJumlahPaxText] = useState('');
+  const [newRekHargaPerPax, setNewRekHargaPerPax] = useState<number | undefined>(undefined);
+  const [newRekHargaPerPaxText, setNewRekHargaPerPaxText] = useState('');
   const [inlineRekError, setInlineRekError] = useState('');
   const [isCreatingRek, setIsCreatingRek] = useState(false);
   const [justCreatedRekening, setJustCreatedRekening] = useState<RekeningAnggaran | null>(null);
@@ -293,6 +300,12 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     setNewRekTahunText(String(new Date().getFullYear()));
     setNewRekPagu(0);
     setNewRekPaguText('');
+    setNewRekHasManualPaguEdit(false);
+    setNewRekMaminOverride('auto');
+    setNewRekJumlahPax(undefined);
+    setNewRekJumlahPaxText('');
+    setNewRekHargaPerPax(undefined);
+    setNewRekHargaPerPaxText('');
     setInlineRekError('');
     setIsCreatingRek(false);
     setJustCreatedRekening(null);
@@ -380,23 +393,57 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     const currentKontrak = typeof nilaiKontrak === 'number' ? nilaiKontrak : 0;
     const totalKontrak = otherKontrakTotal + currentKontrak;
     const sisaPagu = selectedRekening.paguAnggaran - totalKontrak;
+
+    const otherPaxTotal = otherPackets.reduce(
+      (sum, p) =>
+        sum +
+        (typeof p.jumlahPax === 'number' && Number.isFinite(p.jumlahPax) && p.jumlahPax > 0
+          ? Math.round(p.jumlahPax)
+          : 0),
+      0
+    );
+    const kuotaPaxRekening =
+      typeof selectedRekening.jumlahPax === 'number' &&
+      Number.isFinite(selectedRekening.jumlahPax) &&
+      selectedRekening.jumlahPax > 0
+        ? Math.round(selectedRekening.jumlahPax)
+        : undefined;
+    const currentPax =
+      typeof jumlahPax === 'number' && Number.isFinite(jumlahPax) && jumlahPax > 0
+        ? Math.round(jumlahPax)
+        : 0;
+    const totalPaxUsed = otherPaxTotal + currentPax;
+    const sisaPaxSebelumIni =
+      kuotaPaxRekening !== undefined ? kuotaPaxRekening - otherPaxTotal : undefined;
+    const sisaPaxRekening =
+      kuotaPaxRekening !== undefined ? kuotaPaxRekening - totalPaxUsed : undefined;
+
     return {
       otherCount: otherPackets.length,
       otherKontrakTotal,
       totalKontrak,
       sisaPagu,
       isOverBudget: totalKontrak > selectedRekening.paguAnggaran,
+      otherPaxTotal,
+      totalPaxUsed,
+      kuotaPaxRekening,
+      sisaPaxSebelumIni,
+      sisaPaxRekening,
+      isOverPax: kuotaPaxRekening !== undefined && totalPaxUsed > kuotaPaxRekening,
     };
-  }, [selectedRekening, paketList, effectiveRekeningList, initialPaket?.id, nilaiKontrak]);
+  }, [
+    selectedRekening,
+    paketList,
+    effectiveRekeningList,
+    initialPaket?.id,
+    nilaiKontrak,
+    jumlahPax,
+  ]);
 
   const autoDetectedMamin = useMemo(
     () =>
-      (selectedRekening
-        ? isKodeRekeningMakananMinuman(
-            selectedRekening.kodeRekening,
-            selectedRekening.uraian
-          )
-        : false) || isTextMakananMinuman(namaKegiatan, subKegiatan, pekerjaan),
+      (selectedRekening ? isRekeningMakananMinuman(selectedRekening) : false) ||
+      isTextMakananMinuman(namaKegiatan, subKegiatan, pekerjaan),
     [selectedRekening, namaKegiatan, subKegiatan, pekerjaan]
   );
 
@@ -406,6 +453,47 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       : maminOverride === 'manual_off'
       ? false
       : autoDetectedMamin;
+
+  const autoDetectedNewRekMamin = useMemo(
+    () => isKodeRekeningMakananMinuman(newRekKode, newRekUraian),
+    [newRekKode, newRekUraian]
+  );
+
+  const effectiveNewRekIsMamin =
+    newRekMaminOverride === 'manual_on'
+      ? true
+      : newRekMaminOverride === 'manual_off'
+      ? false
+      : autoDetectedNewRekMamin;
+
+  const newRekEstimasiPaguMamin = useMemo(() => {
+    if (
+      !effectiveNewRekIsMamin ||
+      typeof newRekJumlahPax !== 'number' ||
+      newRekJumlahPax < 1 ||
+      typeof newRekHargaPerPax !== 'number' ||
+      newRekHargaPerPax < 0
+    ) {
+      return undefined;
+    }
+    return Math.min(1_000_000_000_000, Math.round(newRekJumlahPax * newRekHargaPerPax));
+  }, [effectiveNewRekIsMamin, newRekJumlahPax, newRekHargaPerPax]);
+
+  useEffect(() => {
+    if (!isOpen || !showInlineNewRekening || !effectiveNewRekIsMamin || newRekHasManualPaguEdit) {
+      return;
+    }
+    if (newRekEstimasiPaguMamin !== undefined && newRekEstimasiPaguMamin > 0) {
+      setNewRekPagu(newRekEstimasiPaguMamin);
+      setNewRekPaguText(newRekEstimasiPaguMamin.toLocaleString('id-ID'));
+    }
+  }, [
+    isOpen,
+    showInlineNewRekening,
+    effectiveNewRekIsMamin,
+    newRekHasManualPaguEdit,
+    newRekEstimasiPaguMamin,
+  ]);
 
   const maminSummary = useMemo(
     () =>
@@ -496,18 +584,30 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       setNilaiAnggaran(found.paguAnggaran);
       setNilaiAnggaranText(found.paguAnggaran.toLocaleString('id-ID'));
       setTahunAnggaranText(String(found.tahunAnggaran));
+      if (isRekeningMakananMinuman(found) && found.hargaPerPax !== undefined && hargaPerPax === undefined) {
+        setHargaPerPax(found.hargaPerPax);
+        setHargaPerPaxText(found.hargaPerPax.toLocaleString('id-ID'));
+      }
     }
   };
 
   const handleInlineCreateRekening = async () => {
     if (!onCreateRekening) return;
     const parsedTa = Number(newRekTahunText.trim());
+    const effectiveNewMaminFlag: boolean | undefined = effectiveNewRekIsMamin
+      ? true
+      : autoDetectedNewRekMamin
+      ? false
+      : undefined;
     const validationErr = validateRekeningAnggaranInput(
       {
         kodeRekening: newRekKode,
         uraian: newRekUraian,
         tahunAnggaran: Number.isInteger(parsedTa) ? parsedTa : NaN,
         paguAnggaran: newRekPagu,
+        isMakananMinuman: effectiveNewRekIsMamin,
+        jumlahPax: effectiveNewRekIsMamin ? newRekJumlahPax : undefined,
+        hargaPerPax: effectiveNewRekIsMamin ? newRekHargaPerPax : undefined,
       },
       effectiveRekeningList
     );
@@ -524,17 +624,34 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         uraian: newRekUraian.trim(),
         tahunAnggaran: parsedTa,
         paguAnggaran: newRekPagu,
+        isMakananMinuman: effectiveNewMaminFlag,
+        jumlahPax: effectiveNewRekIsMamin ? newRekJumlahPax : undefined,
+        hargaPerPax: effectiveNewRekIsMamin ? newRekHargaPerPax : undefined,
       });
       setJustCreatedRekening(created);
       setSelectedRekeningId(created.id);
       setNilaiAnggaran(created.paguAnggaran);
       setNilaiAnggaranText(created.paguAnggaran.toLocaleString('id-ID'));
       setTahunAnggaranText(String(created.tahunAnggaran));
+      if (
+        isRekeningMakananMinuman(created) &&
+        created.hargaPerPax !== undefined &&
+        hargaPerPax === undefined
+      ) {
+        setHargaPerPax(created.hargaPerPax);
+        setHargaPerPaxText(created.hargaPerPax.toLocaleString('id-ID'));
+      }
       setShowInlineNewRekening(false);
       setNewRekKode('');
       setNewRekUraian('');
       setNewRekPagu(0);
       setNewRekPaguText('');
+      setNewRekHasManualPaguEdit(false);
+      setNewRekMaminOverride('auto');
+      setNewRekJumlahPax(undefined);
+      setNewRekJumlahPaxText('');
+      setNewRekHargaPerPax(undefined);
+      setNewRekHargaPerPaxText('');
     } catch (err) {
       setInlineRekError(
         err instanceof Error ? err.message : 'Gagal membuat Kode Rekening baru.'
@@ -1046,10 +1163,15 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                       const sisaLabel = sum
                         ? `Sisa ${sum.isOverBudget ? '-' : ''}${formatRupiah(Math.abs(sum.sisaPagu))}`
                         : '';
+                      const paxLabel =
+                        sum?.kuotaPax !== undefined
+                          ? ` · Sisa ${(sum.sisaPax ?? sum.kuotaPax).toLocaleString('id-ID')}/${sum.kuotaPax.toLocaleString('id-ID')} pax`
+                          : '';
                       return (
                         <option key={rek.id} value={rek.id}>
                           {rek.kodeRekening} — {rek.uraian} (TA {rek.tahunAnggaran} · Pagu{' '}
                           {formatRupiah(rek.paguAnggaran)}
+                          {paxLabel}
                           {sum ? ` · ${sum.jumlahPaket} keg · ${sisaLabel}` : ''})
                         </option>
                       );
@@ -1094,7 +1216,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
               {selectedRekening && sharedRekeningUsage && (
                 <div
                   className={`p-2.5 rounded-lg border text-[11px] space-y-1 ${
-                    sharedRekeningUsage.isOverBudget
+                    sharedRekeningUsage.isOverBudget || sharedRekeningUsage.isOverPax
                       ? 'bg-rose-50 border-rose-200 text-rose-900'
                       : 'bg-white border-emerald-200 text-slate-700'
                   }`}
@@ -1125,11 +1247,59 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                       {formatRupiah(Math.abs(sharedRekeningUsage.sisaPagu))}
                     </span>
                   </div>
-                  {sharedRekeningUsage.isOverBudget && (
+                  {(sharedRekeningUsage.kuotaPaxRekening !== undefined ||
+                    selectedRekening.hargaPerPax !== undefined) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 border-t border-slate-200/70 text-amber-950 tabular-nums">
+                      {sharedRekeningUsage.kuotaPaxRekening !== undefined && (
+                        <>
+                          <span>
+                            Kuota Pax (1x):{' '}
+                            <strong className="font-mono">
+                              {sharedRekeningUsage.kuotaPaxRekening.toLocaleString('id-ID')} pax
+                            </strong>
+                          </span>
+                          <span>·</span>
+                          <span>
+                            Pax kegiatan lain:{' '}
+                            <strong className="font-mono">
+                              {sharedRekeningUsage.otherPaxTotal.toLocaleString('id-ID')} pax
+                            </strong>
+                          </span>
+                          <span>·</span>
+                          <span
+                            className={`font-semibold ${
+                              sharedRekeningUsage.isOverPax ? 'text-rose-700' : 'text-amber-900'
+                            }`}
+                          >
+                            Sisa Pax setelah kegiatan ini:{' '}
+                            {sharedRekeningUsage.isOverPax ? '-' : ''}
+                            {Math.abs(sharedRekeningUsage.sisaPaxRekening ?? 0).toLocaleString('id-ID')}{' '}
+                            pax
+                          </span>
+                        </>
+                      )}
+                      {selectedRekening.hargaPerPax !== undefined && (
+                        <>
+                          {sharedRekeningUsage.kuotaPaxRekening !== undefined && <span>·</span>}
+                          <span>
+                            SHS Master:{' '}
+                            <strong className="font-mono">
+                              {formatRupiah(selectedRekening.hargaPerPax)}/pax
+                            </strong>
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {(sharedRekeningUsage.isOverBudget || sharedRekeningUsage.isOverPax) && (
                     <div className="flex items-center gap-1.5 text-rose-700 font-semibold pt-0.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        Perhatian: Akumulasi nilai kontrak melebihi pagu anggaran kode rekening ini.
+                        {sharedRekeningUsage.isOverBudget && sharedRekeningUsage.isOverPax
+                          ? 'Perhatian: Akumulasi nilai kontrak dan jumlah pax melebihi pagu/kuota kode rekening ini.'
+                          : sharedRekeningUsage.isOverBudget
+                          ? 'Perhatian: Akumulasi nilai kontrak melebihi pagu anggaran kode rekening ini.'
+                          : 'Perhatian: Akumulasi jumlah pax seluruh kegiatan melebihi kuota pax tahunan pada kode rekening ini.'}
                       </span>
                     </div>
                   )}
@@ -1157,6 +1327,21 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                           if (src) {
                             setNewRekKode(src.kodeRekening);
                             setNewRekUraian(src.uraian);
+                            if (isRekeningMakananMinuman(src)) {
+                              setNewRekMaminOverride('manual_on');
+                              setNewRekJumlahPax(src.jumlahPax);
+                              setNewRekJumlahPaxText(
+                                typeof src.jumlahPax === 'number'
+                                  ? src.jumlahPax.toLocaleString('id-ID')
+                                  : ''
+                              );
+                              setNewRekHargaPerPax(src.hargaPerPax);
+                              setNewRekHargaPerPaxText(
+                                typeof src.hargaPerPax === 'number'
+                                  ? src.hargaPerPax.toLocaleString('id-ID')
+                                  : ''
+                              );
+                            }
                           }
                         }}
                         className="px-2 py-1 rounded-md border border-indigo-200 bg-indigo-50/70 text-[11px] font-medium text-indigo-900"
@@ -1232,6 +1417,93 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono tabular-nums text-slate-900"
                       />
                     </div>
+
+                    <div className="sm:col-span-12 p-2.5 rounded-lg border border-amber-200 bg-amber-50/40 space-y-2">
+                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer select-none">
+                        <input
+                          id="inline-rek-is-mamin"
+                          type="checkbox"
+                          checked={effectiveNewRekIsMamin}
+                          onChange={(e) =>
+                            setNewRekMaminOverride(e.target.checked ? 'manual_on' : 'manual_off')
+                          }
+                          className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span>Khusus Belanja Makanan &amp; Minuman (Kuota Pax &amp; Harga/Pax Tahunan)</span>
+                      </label>
+                      {effectiveNewRekIsMamin && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="inline-rek-jumlah-pax"
+                              className="block text-[11px] font-semibold text-slate-700 mb-1"
+                            >
+                              Kuota Jumlah Pax (1 TA) *
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="inline-rek-jumlah-pax"
+                                type="text"
+                                inputMode="numeric"
+                                value={newRekJumlahPaxText}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/[^\d]/g, '');
+                                  if (!digits) {
+                                    setNewRekJumlahPax(undefined);
+                                    setNewRekJumlahPaxText('');
+                                    return;
+                                  }
+                                  const parsed = Math.min(
+                                    MAX_JUMLAH_PAX,
+                                    Math.max(0, Number(digits))
+                                  );
+                                  setNewRekJumlahPax(parsed);
+                                  setNewRekJumlahPaxText(parsed.toLocaleString('id-ID'));
+                                }}
+                                placeholder="0"
+                                className="w-full pl-2.5 pr-10 py-1.5 rounded-lg border border-slate-300 bg-white font-mono tabular-nums text-slate-900"
+                              />
+                              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-500">
+                                pax
+                              </span>
+                            </div>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="inline-rek-harga-pax"
+                              className="block text-[11px] font-semibold text-slate-700 mb-1"
+                            >
+                              Harga / Pax (SHS)
+                            </label>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-mono font-semibold text-[11px]">
+                                Rp
+                              </span>
+                              <input
+                                id="inline-rek-harga-pax"
+                                type="text"
+                                inputMode="numeric"
+                                value={newRekHargaPerPaxText}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  if (raw.trim() === '') {
+                                    setNewRekHargaPerPax(undefined);
+                                    setNewRekHargaPerPaxText('');
+                                    return;
+                                  }
+                                  const parsed = Math.min(MAX_HARGA_PER_PAX, parseRupiahInput(raw));
+                                  setNewRekHargaPerPax(parsed);
+                                  setNewRekHargaPerPaxText(parsed.toLocaleString('id-ID'));
+                                }}
+                                placeholder="0"
+                                className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono tabular-nums text-slate-900"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="sm:col-span-7">
                       <label
                         htmlFor="inline-rek-pagu"
@@ -1249,6 +1521,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                           inputMode="numeric"
                           value={newRekPaguText}
                           onChange={(e) => {
+                            setNewRekHasManualPaguEdit(true);
                             const raw = e.target.value;
                             if (raw.trim() === '') {
                               setNewRekPagu(0);
@@ -1541,8 +1814,13 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                           pax
                         </span>
                       </div>
-                      <p className="text-[10px] text-slate-500 mt-1">
-                        Volume peserta / porsi sesuai undangan &amp; daftar hadir
+                      <p className="text-[10px] text-slate-500 mt-1 tabular-nums">
+                        {sharedRekeningUsage?.kuotaPaxRekening !== undefined
+                          ? `Sisa kuota sebelum kegiatan ini: ${(
+                              sharedRekeningUsage.sisaPaxSebelumIni ??
+                              sharedRekeningUsage.kuotaPaxRekening
+                            ).toLocaleString('id-ID')} dari ${sharedRekeningUsage.kuotaPaxRekening.toLocaleString('id-ID')} pax`
+                          : 'Volume peserta / porsi sesuai undangan & daftar hadir'}
                       </p>
                     </div>
 
@@ -1568,9 +1846,34 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         />
                       </div>
                       <p className="text-[10px] text-slate-500 mt-1 tabular-nums">
-                        {hargaPerPax !== undefined
-                          ? `Batas tertinggi SHS: ${formatRupiah(hargaPerPax)}/pax`
-                          : 'Batas tertinggi Perpres 33/2020'}
+                        {selectedRekening?.hargaPerPax !== undefined ? (
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span>
+                              Acuan SHS Rekening:{' '}
+                              <strong className="font-mono">
+                                {formatRupiah(selectedRekening.hargaPerPax)}/pax
+                              </strong>
+                            </span>
+                            {hargaPerPax !== selectedRekening.hargaPerPax && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHargaPerPax(selectedRekening.hargaPerPax);
+                                  setHargaPerPaxText(
+                                    selectedRekening.hargaPerPax!.toLocaleString('id-ID')
+                                  );
+                                }}
+                                className="text-amber-800 hover:text-amber-950 font-semibold underline"
+                              >
+                                Pakai SHS Rekening
+                              </button>
+                            )}
+                          </span>
+                        ) : hargaPerPax !== undefined ? (
+                          `Batas tertinggi SHS: ${formatRupiah(hargaPerPax)}/pax`
+                        ) : (
+                          'Batas tertinggi Perpres 33/2020'
+                        )}
                       </p>
                     </div>
 
@@ -1672,13 +1975,23 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                   </div>
 
                   {(maminSummary.melebihiEstimasi ||
+                    sharedRekeningUsage?.isOverPax ||
+                    (selectedRekening?.hargaPerPax !== undefined &&
+                      hargaPerPax !== undefined &&
+                      hargaPerPax > selectedRekening.hargaPerPax) ||
                     (selectedRekening &&
                       typeof (hargaRealisasi ?? maminSummary.estimasiTotal) === 'number' &&
                       (hargaRealisasi ?? maminSummary.estimasiTotal)! > selectedRekening.paguAnggaran)) && (
                     <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-start gap-1.5 font-medium">
                       <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
                       <span>
-                        {maminSummary.melebihiEstimasi
+                        {sharedRekeningUsage?.isOverPax
+                          ? `Akumulasi jumlah pax seluruh kegiatan (${sharedRekeningUsage.totalPaxUsed.toLocaleString('id-ID')} pax) melebihi kuota tahunan Kode Rekening (${sharedRekeningUsage.kuotaPaxRekening?.toLocaleString('id-ID')} pax).`
+                          : selectedRekening?.hargaPerPax !== undefined &&
+                            hargaPerPax !== undefined &&
+                            hargaPerPax > selectedRekening.hargaPerPax
+                          ? `Harga / Pax kegiatan (${formatRupiah(hargaPerPax)}) melebihi batas SHS Master Rekening (${formatRupiah(selectedRekening.hargaPerPax)}/pax).`
+                          : maminSummary.melebihiEstimasi
                           ? 'Harga Realisasi melampaui estimasi batas tertinggi SHS (Jumlah Pax × Harga/Pax). Pastikan sesuai Perkada SHS/SBU (Perpres 33/2020).'
                           : 'Total konsumsi melebihi sisa/pagu anggaran Kode Rekening terpilih.'}
                       </span>

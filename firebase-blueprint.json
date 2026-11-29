@@ -552,6 +552,18 @@
           "type": "number",
           "description": "Nilai pagu anggaran tunggal pada kode rekening dalam Rupiah (Rp)"
         },
+        "isMakananMinuman": {
+          "type": "boolean",
+          "description": "Penanda khusus Kode Rekening Belanja Makanan dan Minuman (SIPD 5.1.02.01.01.0052-0058)"
+        },
+        "jumlahPax": {
+          "type": "integer",
+          "description": "Kuota jumlah pax tahunan pada Kode Rekening Belanja Makanan dan Minuman (1-1000000)"
+        },
+        "hargaPerPax": {
+          "type": "number",
+          "description": "Harga satuan per pax batas tertinggi SHS Perpres No. 33 Tahun 2020 (Rp)"
+        },
         "catatan": {
           "type": "string",
           "maxLength": 1000

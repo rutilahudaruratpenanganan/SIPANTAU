@@ -52,6 +52,20 @@ export function isKodeRekeningMakananMinuman(
   return Boolean(uraian && MAKANAN_MINUMAN_TEXT_REGEX.test(uraian));
 }
 
+export function isRekeningMakananMinuman(
+  rekening: Pick<
+    RekeningAnggaran,
+    'kodeRekening' | 'uraian' | 'isMakananMinuman' | 'jumlahPax' | 'hargaPerPax'
+  >
+): boolean {
+  if (rekening.isMakananMinuman === true) return true;
+  if (rekening.isMakananMinuman === false) return false;
+  if (typeof rekening.jumlahPax === 'number' || typeof rekening.hargaPerPax === 'number') {
+    return true;
+  }
+  return isKodeRekeningMakananMinuman(rekening.kodeRekening, rekening.uraian);
+}
+
 export function isTextMakananMinuman(...texts: Array<string | undefined>): boolean {
   return texts.some((txt) => Boolean(txt && MAKANAN_MINUMAN_TEXT_REGEX.test(txt)));
 }
@@ -599,6 +613,9 @@ export interface RekeningValidationInput {
   uraian: string;
   tahunAnggaran: number;
   paguAnggaran: number;
+  isMakananMinuman?: boolean;
+  jumlahPax?: number;
+  hargaPerPax?: number;
 }
 
 export function validateRekeningAnggaranInput(
@@ -632,6 +649,45 @@ export function validateRekeningAnggaranInput(
   }
   if (!Number.isFinite(input.paguAnggaran) || input.paguAnggaran < 0 || input.paguAnggaran > 1_000_000_000_000) {
     return 'Pagu Anggaran Rekening harus berupa angka bernilai 0 atau lebih.';
+  }
+  if (input.isMakananMinuman) {
+    if (
+      input.jumlahPax === undefined ||
+      !Number.isFinite(input.jumlahPax) ||
+      !Number.isInteger(input.jumlahPax) ||
+      input.jumlahPax < 1
+    ) {
+      return 'Kuota Jumlah Pax untuk rekening makanan dan minuman wajib diisi minimal 1 pax.';
+    }
+    if (input.jumlahPax > MAX_JUMLAH_PAX) {
+      return `Kuota Jumlah Pax maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
+    }
+    if (
+      input.hargaPerPax !== undefined &&
+      (!Number.isFinite(input.hargaPerPax) ||
+        input.hargaPerPax < 0 ||
+        input.hargaPerPax > MAX_HARGA_PER_PAX)
+    ) {
+      return `Harga / Pax (SHS) maksimal ${formatRupiah(MAX_HARGA_PER_PAX)}.`;
+    }
+  } else {
+    if (
+      input.jumlahPax !== undefined &&
+      (!Number.isFinite(input.jumlahPax) ||
+        !Number.isInteger(input.jumlahPax) ||
+        input.jumlahPax < 1 ||
+        input.jumlahPax > MAX_JUMLAH_PAX)
+    ) {
+      return `Kuota Jumlah Pax harus berupa bilangan bulat antara 1 sampai ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
+    }
+    if (
+      input.hargaPerPax !== undefined &&
+      (!Number.isFinite(input.hargaPerPax) ||
+        input.hargaPerPax < 0 ||
+        input.hargaPerPax > MAX_HARGA_PER_PAX)
+    ) {
+      return `Harga / Pax harus bernilai antara Rp 0 hingga ${formatRupiah(MAX_HARGA_PER_PAX)}.`;
+    }
   }
 
   const targetKey = buildRekeningUniqueKey(input.tahunAnggaran, cleanedKode);
@@ -725,6 +781,14 @@ export interface RekeningAnggaranSummary {
   sisaPagu: number;
   serapanPersen: number;
   isOverBudget: boolean;
+  isMakananMinuman: boolean;
+  kuotaPax?: number;
+  hargaPerPax?: number;
+  totalPaxTerpakai: number;
+  sisaPax?: number;
+  serapanPaxPersen?: number;
+  isOverPax: boolean;
+  totalHargaRealisasiMamin: number;
 }
 
 export function summarizeRekeningAnggaran(
@@ -751,9 +815,21 @@ export function summarizeRekeningAnggaran(
       const linked = grouped.get(rekening.id) || [];
       let totalNilaiKontrak = 0;
       let paketSelesai = 0;
+      let totalPaxTerpakai = 0;
+      let totalHargaRealisasiMamin = 0;
       for (const p of linked) {
         if (typeof p.nilaiKontrak === 'number' && Number.isFinite(p.nilaiKontrak)) {
           totalNilaiKontrak += p.nilaiKontrak;
+        }
+        if (typeof p.jumlahPax === 'number' && Number.isFinite(p.jumlahPax) && p.jumlahPax > 0) {
+          totalPaxTerpakai += Math.round(p.jumlahPax);
+        }
+        if (
+          typeof p.hargaRealisasi === 'number' &&
+          Number.isFinite(p.hargaRealisasi) &&
+          p.hargaRealisasi >= 0
+        ) {
+          totalHargaRealisasiMamin += p.hargaRealisasi;
         }
         if (computePaketProgress(p, todayIso).overallStatus === 'selesai') {
           paketSelesai += 1;
@@ -762,6 +838,25 @@ export function summarizeRekeningAnggaran(
       const pagu = Number.isFinite(rekening.paguAnggaran) ? rekening.paguAnggaran : 0;
       const sisaPagu = pagu - totalNilaiKontrak;
       const serapanPersen = pagu > 0 ? Math.round((totalNilaiKontrak / pagu) * 100) : 0;
+      const isMamin = isRekeningMakananMinuman(rekening);
+      const kuotaPax =
+        typeof rekening.jumlahPax === 'number' &&
+        Number.isFinite(rekening.jumlahPax) &&
+        rekening.jumlahPax > 0
+          ? Math.round(rekening.jumlahPax)
+          : undefined;
+      const hargaPerPax =
+        typeof rekening.hargaPerPax === 'number' &&
+        Number.isFinite(rekening.hargaPerPax) &&
+        rekening.hargaPerPax >= 0
+          ? Math.round(rekening.hargaPerPax)
+          : undefined;
+      const sisaPax = kuotaPax !== undefined ? kuotaPax - totalPaxTerpakai : undefined;
+      const serapanPaxPersen =
+        kuotaPax !== undefined && kuotaPax > 0
+          ? Math.round((totalPaxTerpakai / kuotaPax) * 100)
+          : undefined;
+
       return {
         rekening,
         jumlahPaket: linked.length,
@@ -770,6 +865,14 @@ export function summarizeRekeningAnggaran(
         sisaPagu,
         serapanPersen,
         isOverBudget: totalNilaiKontrak > pagu,
+        isMakananMinuman: isMamin,
+        kuotaPax,
+        hargaPerPax,
+        totalPaxTerpakai,
+        sisaPax,
+        serapanPaxPersen,
+        isOverPax: kuotaPax !== undefined && totalPaxTerpakai > kuotaPax,
+        totalHargaRealisasiMamin,
       };
     });
 }
@@ -795,6 +898,11 @@ export interface RolloverRekeningCandidate {
   tahunAnggaran: number;
   paguAnggaran: number;
   sourcePaguAnggaran: number;
+  isMakananMinuman: boolean;
+  jumlahPax?: number;
+  sourceJumlahPax?: number;
+  hargaPerPax?: number;
+  sourceHargaPerPax?: number;
   catatan?: string;
   selected: boolean;
 }
@@ -808,7 +916,7 @@ export interface RolloverRekeningPreview {
 /**
  * Menyiapkan daftar salinan Kode Rekening dari Tahun Anggaran sumber ke Tahun Anggaran tujuan
  * sesuai prinsip penganggaran tahunan DPA-SKPD (Permendagri 90/2019 & Permendagri 77/2020):
- * 1 kode rekening + 1 pagu anggaran bersifat unik per Tahun Anggaran.
+ * 1 kode rekening + 1 pagu anggaran (+ 1 kuota pax untuk Mamin) bersifat unik per Tahun Anggaran.
  */
 export function buildRolloverRekeningPreview(
   rekeningList: RekeningAnggaran[],
@@ -845,6 +953,18 @@ export function buildRolloverRekeningPreview(
     }
     existingTargetKeys.add(targetKey);
     const sourcePagu = Number.isFinite(src.paguAnggaran) ? src.paguAnggaran : 0;
+    const isMamin = isRekeningMakananMinuman(src);
+    const sourceJumlahPax =
+      typeof src.jumlahPax === 'number' && Number.isFinite(src.jumlahPax) && src.jumlahPax > 0
+        ? Math.round(src.jumlahPax)
+        : undefined;
+    const sourceHargaPerPax =
+      typeof src.hargaPerPax === 'number' &&
+      Number.isFinite(src.hargaPerPax) &&
+      src.hargaPerPax >= 0
+        ? Math.round(src.hargaPerPax)
+        : undefined;
+
     candidates.push({
       sourceRekeningId: src.id,
       kodeRekening: src.kodeRekening,
@@ -852,6 +972,11 @@ export function buildRolloverRekeningPreview(
       tahunAnggaran: targetYear,
       paguAnggaran: copyPaguNominal ? sourcePagu : 0,
       sourcePaguAnggaran: sourcePagu,
+      isMakananMinuman: Boolean(src.isMakananMinuman ?? (isMamin && (sourceJumlahPax !== undefined || sourceHargaPerPax !== undefined))),
+      jumlahPax: copyPaguNominal ? sourceJumlahPax : sourceJumlahPax,
+      sourceJumlahPax,
+      hargaPerPax: copyPaguNominal ? sourceHargaPerPax : sourceHargaPerPax,
+      sourceHargaPerPax,
       catatan: src.catatan,
       selected: true,
     });

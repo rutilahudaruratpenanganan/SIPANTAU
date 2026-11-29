@@ -389,6 +389,7 @@ test('NotifikasiDisposisi enforces recipientId, workspace binding, bounds, allow
 
 const REKENING_ALLOWED_KEYS = new Set([
   'ownerId', 'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran',
+  'isMakananMinuman', 'jumlahPax', 'hargaPerPax',
   'catatan', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt',
 ]);
 
@@ -421,6 +422,29 @@ function evaluateRekeningCreate(
     return 'PERMISSION_DENIED';
   }
   if (
+    payload.isMakananMinuman !== undefined &&
+    typeof payload.isMakananMinuman !== 'boolean'
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    payload.jumlahPax !== undefined &&
+    (typeof payload.jumlahPax !== 'number' ||
+      !Number.isInteger(payload.jumlahPax) ||
+      payload.jumlahPax < 1 ||
+      payload.jumlahPax > 1000000)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    payload.hargaPerPax !== undefined &&
+    (typeof payload.hargaPerPax !== 'number' ||
+      payload.hargaPerPax < 0 ||
+      payload.hargaPerPax > 1000000000)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
     payload.catatan !== undefined &&
     (typeof payload.catatan !== 'string' || payload.catatan.length > 1000)
   ) {
@@ -429,7 +453,7 @@ function evaluateRekeningCreate(
   return 'ALLOW';
 }
 
-test('RekeningAnggaran enforces workspace binding, bounds, allowed keys, and immutable fields', () => {
+test('RekeningAnggaran enforces workspace binding, bounds, allowed keys, Mamin quota bounds, and immutable fields', () => {
   const validRek: Record<string, unknown> = {
     ownerId: INTERNAL_WORKSPACE_ID,
     kodeRekening: '5.1.02.02.01.0029',
@@ -443,6 +467,26 @@ test('RekeningAnggaran enforces workspace binding, bounds, allowed keys, and imm
   };
 
   assert.equal(evaluateRekeningCreate('rek-170000-ab12', validRek, true), 'ALLOW');
+  assert.equal(
+    evaluateRekeningCreate(
+      'rek-170000-mamin',
+      {
+        ...validRek,
+        kodeRekening: '5.1.02.01.001.00052',
+        uraian: 'Belanja Makanan dan Minuman Rapat Full Day',
+        paguAnggaran: 245000000,
+        isMakananMinuman: true,
+        jumlahPax: 4900,
+        hargaPerPax: 50000,
+      },
+      true
+    ),
+    'ALLOW'
+  );
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, isMakananMinuman: 'ya' }, true), 'PERMISSION_DENIED');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, jumlahPax: 0 }, true), 'PERMISSION_DENIED');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, jumlahPax: 1000001 }, true), 'PERMISSION_DENIED');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, hargaPerPax: -1 }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, ownerId: 'other' }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, ghostFlag: true }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, kodeRekening: '' }, true), 'PERMISSION_DENIED');

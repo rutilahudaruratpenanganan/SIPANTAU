@@ -478,6 +478,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran',
+          'isMakananMinuman', 'jumlahPax', 'hargaPerPax',
           'catatan', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -487,6 +488,9 @@ service cloud.firestore {
         && data.tahunAnggaran is int && data.tahunAnggaran >= 2000 && data.tahunAnggaran <= 2100
         && (data.paguAnggaran is int || data.paguAnggaran is float)
         && data.paguAnggaran >= 0 && data.paguAnggaran <= 1000000000000
+        && (!('isMakananMinuman' in data) || data.isMakananMinuman is bool)
+        && (!('jumlahPax' in data) || (data.jumlahPax is int && data.jumlahPax >= 1 && data.jumlahPax <= 1000000))
+        && (!('hargaPerPax' in data) || ((data.hargaPerPax is int || data.hargaPerPax is float) && data.hargaPerPax >= 0 && data.hargaPerPax <= 1000000000))
         && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 1000))
         && data.dibuatOlehId is string && data.dibuatOlehId.size() >= 1 && data.dibuatOlehId.size() <= 128
         && data.dibuatOlehNama is string && data.dibuatOlehNama.size() >= 1 && data.dibuatOlehNama.size() <= 150
@@ -511,7 +515,8 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran', 'catatan', 'updatedAt'
+          'kodeRekening', 'uraian', 'tahunAnggaran', 'paguAnggaran',
+          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'catatan', 'updatedAt'
         ]);
       allow delete: if isValidId(rekeningId) && isInternalWorkspaceDoc(resource.data);
     }

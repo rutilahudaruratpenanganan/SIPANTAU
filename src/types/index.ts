@@ -219,6 +219,9 @@ export interface RekeningAnggaran {
   uraian: string;
   tahunAnggaran: number;
   paguAnggaran: number;
+  isMakananMinuman?: boolean;
+  jumlahPax?: number;
+  hargaPerPax?: number;
   catatan?: string;
   dibuatOlehId: string;
   dibuatOlehNama: string;
