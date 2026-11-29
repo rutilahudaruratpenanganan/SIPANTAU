@@ -233,6 +233,17 @@ export interface PaketMaminPemakaianItem {
   hargaRealisasi?: number; // Harga satuan realisasi (At Cost) per satuan; subtotal item = volume * hargaRealisasi
 }
 
+export interface SubKegiatanMaster {
+  id: string;
+  kodeSubKegiatan?: string;
+  nama: string;
+  catatan?: string;
+  dibuatOlehId: string;
+  dibuatOlehNama: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RekeningAnggaran {
   id: string;
   kodeRekening: string;

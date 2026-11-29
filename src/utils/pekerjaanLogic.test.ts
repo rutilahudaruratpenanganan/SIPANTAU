@@ -49,9 +49,11 @@ import {
   summarizeMakananMinuman,
   summarizePaketByTahunAnggaran,
   summarizeRekeningAnggaran,
+  summarizeSubKegiatanMaster,
   summarizeTerminPencairan,
   validatePaketPekerjaanInput,
   validateRekeningAnggaranInput,
+  validateSubKegiatanInput,
 } from './pekerjaanLogic.ts';
 import type {
   JenisPelaksanaan,
@@ -61,6 +63,7 @@ import type {
   SkemaKontrak,
   SkemaPembayaran,
   StatusPencairan,
+  SubKegiatanMaster,
 } from '../types/index.ts';
 
 test('Auto-templates match exact requested workflow stages per Jenis Pelaksanaan', () => {
@@ -1840,3 +1843,161 @@ test('Pengelompokan Rekap Kode Rekening per Sub Kegiatan, resolusi otomatis 0-ke
   const rolledMamin = rollover.candidates.find((c) => c.sourceRekeningId === 'rk-05-mamin')!;
   assert.equal(rolledMamin.subKegiatan, 'Fasilitasi Pengelolaan Kelembagaan Rumah Susun');
 });
+
+test('Master Sub Kegiatan: validasi tambah/edit, resolusi prefix otomatis, dan ringkasan pemakaian lintas rekening & kegiatan', () => {
+  const masterList: SubKegiatanMaster[] = [
+    {
+      id: 'subkeg-1',
+      kodeSubKegiatan: '1.04.02.2.05.0001',
+      nama: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      catatan: 'Master sub kegiatan kelembagaan rusun',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'subkeg-unused',
+      kodeSubKegiatan: '1.04.02.2.07.0009',
+      nama: 'Sub Kegiatan Baru Belum Dipakai',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+
+  const rek: RekeningAnggaran = {
+    id: 'rk-master-prefix',
+    kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+    uraian: 'Belanja Jasa Tenaga Ahli',
+    tahunAnggaran: 2026,
+    paguAnggaran: 500000000,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-05',
+    updatedAt: '2026-01-05',
+  };
+
+  const rekInferred: RekeningAnggaran = {
+    id: 'rk-inferred-sub',
+    kodeRekening: '1.04.02.2.06.0003 5.1.02.02.008.00019',
+    uraian: 'Belanja Pengawasan',
+    subKegiatan: 'Koordinasi Pengendalian Perumahan',
+    tahunAnggaran: 2026,
+    paguAnggaran: 200000000,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-05',
+    updatedAt: '2026-01-05',
+  };
+
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const pkt: PaketPekerjaan = {
+    id: 'pk-master-1',
+    rekeningId: 'rk-master-prefix',
+    kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+    namaRekening: 'Belanja Jasa Tenaga Ahli',
+    namaKegiatan: 'Keg Rusun',
+    subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+    jenisPelaksanaan: 'Perorangan',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: 500000000,
+    tanggalMulai: '2026-02-01',
+    tenggatWaktu: '2026-04-01',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-02-01',
+    updatedAt: '2026-02-01',
+  };
+
+  // Master prefix resolves rekening without explicit subKegiatan string
+  const [sumMaster] = summarizeRekeningAnggaran(
+    [rek],
+    [],
+    '2026-03-01',
+    masterList
+  );
+  assert.equal(
+    sumMaster.subKegiatanLabel,
+    'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN'
+  );
+
+  // Merge persisted masters + inferred Rekening/Paket sub kegiatan
+  const summaryItems = summarizeSubKegiatanMaster(
+    masterList,
+    [rek, rekInferred],
+    [pkt],
+    '2026-03-01'
+  );
+  assert.equal(summaryItems.length, 3);
+
+  const rusunItem = summaryItems.find((s) => s.id === 'subkeg-1')!;
+  assert.equal(rusunItem.isMasterPersisted, true);
+  assert.equal(rusunItem.rekeningCount, 1);
+  assert.equal(rusunItem.paketCount, 1);
+  assert.equal(rusunItem.totalPagu, 500000000);
+
+  const inferredItem = summaryItems.find(
+    (s) => s.nama === 'Koordinasi Pengendalian Perumahan'
+  )!;
+  assert.equal(inferredItem.isMasterPersisted, false);
+  assert.equal(inferredItem.kodeSubKegiatan, '1.04.02.2.06.0003');
+  assert.equal(inferredItem.rekeningCount, 1);
+  assert.equal(inferredItem.paketCount, 0);
+
+  const unusedItem = summaryItems.find((s) => s.id === 'subkeg-unused')!;
+  assert.equal(unusedItem.rekeningCount, 0);
+  assert.equal(unusedItem.paketCount, 0);
+
+  // Validation checks
+  assert.equal(validateSubKegiatanInput({ nama: '   ' }, summaryItems), 'Nama Sub Kegiatan wajib diisi.');
+  assert.notEqual(
+    validateSubKegiatanInput({ nama: 'x'.repeat(301) }, summaryItems),
+    null
+  );
+  assert.notEqual(
+    validateSubKegiatanInput({ kodeSubKegiatan: '1'.repeat(101), nama: 'Valid' }, summaryItems),
+    null
+  );
+  assert.notEqual(
+    validateSubKegiatanInput({ nama: 'koordinasi pengendalian perumahan' }, summaryItems),
+    null
+  );
+  assert.notEqual(
+    validateSubKegiatanInput(
+      { kodeSubKegiatan: '1.04.02.2.05.0001', nama: 'Nama Berbeda' },
+      summaryItems
+    ),
+    null
+  );
+  // Editing own record is allowed
+  assert.equal(
+    validateSubKegiatanInput(
+      {
+        kodeSubKegiatan: '1.04.02.2.05.0001',
+        nama: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN REVISI',
+      },
+      summaryItems,
+      {
+        id: 'subkeg-1',
+        previousNama: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      }
+    ),
+    null
+  );
+  // Creating a brand new valid Sub Kegiatan passes
+  assert.equal(
+    validateSubKegiatanInput(
+      {
+        kodeSubKegiatan: '1.04.02.2.08.0001',
+        nama: 'Penataan Kawasan Permukiman Kumuh',
+        catatan: 'Catatan opsional',
+      },
+      summaryItems
+    ),
+    null
+  );
+});
+

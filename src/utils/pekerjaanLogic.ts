@@ -9,6 +9,7 @@ import type {
   SkemaPembayaran,
   StatusPencairan,
   StatusTahapPekerjaan,
+  SubKegiatanMaster,
   TahapPekerjaan,
   TerminPekerjaan,
 } from '../types/index.ts';
@@ -37,6 +38,9 @@ export const MAX_HARGA_PER_PAX = 1_000_000_000;
 export const MAX_HARGA_REALISASI = 1_000_000_000_000;
 export const MAX_MAMIN_RINCIAN = 30;
 export const SATUAN_MAMIN_PRESETS = ['Orang', 'Dus', 'Pax', 'Kotak', 'Porsi', 'Paket'];
+export const MAX_KODE_SUBKEGIATAN = 100;
+export const MAX_NAMA_SUBKEGIATAN = 300;
+export const MAX_CATATAN_SUBKEGIATAN = 500;
 
 export function createMaminRincianId(index: number): string {
   return `mamin-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1121,11 +1125,21 @@ function recordLabelCount(
 export function summarizeRekeningAnggaran(
   rekeningList: RekeningAnggaran[],
   paketList: PaketPekerjaan[],
-  todayIso: string = getTodayLocalIso()
+  todayIso: string = getTodayLocalIso(),
+  subKegiatanList: SubKegiatanMaster[] = []
 ): RekeningAnggaranSummary[] {
   const grouped = new Map<string, PaketPekerjaan[]>();
   const prefixSubYearMap = new Map<string, Map<string, { label: string; count: number }>>();
   const prefixSubGlobalMap = new Map<string, Map<string, { label: string; count: number }>>();
+  const masterPrefixMap = new Map<string, string>();
+
+  for (const master of subKegiatanList) {
+    const cleanKode = (master.kodeSubKegiatan || '').trim();
+    const cleanNama = (master.nama || '').trim();
+    if (cleanKode && cleanNama && !masterPrefixMap.has(cleanKode)) {
+      masterPrefixMap.set(cleanKode, cleanNama);
+    }
+  }
 
   for (const rek of rekeningList) {
     const prefix = extractSubKegiatanPrefix(rek.kodeRekening);
@@ -1171,7 +1185,8 @@ export function summarizeRekeningAnggaran(
       const explicitSub = (rekening.subKegiatan || '').trim();
       const fromLinkedPackets = pickMostFrequentLabel(linkedSubCounts);
       const fromPrefix = subKegiatanPrefix
-        ? pickMostFrequentLabel(prefixSubYearMap.get(`${rekening.tahunAnggaran}::${subKegiatanPrefix}`)) ||
+        ? masterPrefixMap.get(subKegiatanPrefix) ||
+          pickMostFrequentLabel(prefixSubYearMap.get(`${rekening.tahunAnggaran}::${subKegiatanPrefix}`)) ||
           pickMostFrequentLabel(prefixSubGlobalMap.get(subKegiatanPrefix))
         : '';
       const resolvedSub = explicitSub || fromLinkedPackets || fromPrefix || undefined;
@@ -1400,6 +1415,174 @@ export function groupRekeningSummariesBySubKegiatan(
   });
 
   return groups;
+}
+
+export interface SubKegiatanSummaryItem {
+  id?: string;
+  isMasterPersisted: boolean;
+  kodeSubKegiatan?: string;
+  nama: string;
+  catatan?: string;
+  rekeningCount: number;
+  paketCount: number;
+  totalPagu: number;
+  rekeningIds: string[];
+  paketIds: string[];
+  groupKey: string;
+}
+
+export interface SubKegiatanFormValidationInput {
+  kodeSubKegiatan?: string;
+  nama: string;
+  catatan?: string;
+}
+
+export function validateSubKegiatanInput(
+  input: SubKegiatanFormValidationInput,
+  existingList: Array<Pick<SubKegiatanSummaryItem, 'id' | 'kodeSubKegiatan' | 'nama'>>,
+  editingContext?: { id?: string; previousNama?: string }
+): string | null {
+  const cleanNama = (input.nama || '').trim();
+  const cleanKode = (input.kodeSubKegiatan || '').trim();
+  const cleanCatatan = (input.catatan || '').trim();
+
+  if (!cleanNama) {
+    return 'Nama Sub Kegiatan wajib diisi.';
+  }
+  if (cleanNama.length > MAX_NAMA_SUBKEGIATAN) {
+    return `Nama Sub Kegiatan maksimal ${MAX_NAMA_SUBKEGIATAN} karakter.`;
+  }
+  if (cleanKode.length > MAX_KODE_SUBKEGIATAN) {
+    return `Kode Sub Kegiatan maksimal ${MAX_KODE_SUBKEGIATAN} karakter.`;
+  }
+  if (cleanCatatan.length > MAX_CATATAN_SUBKEGIATAN) {
+    return `Catatan Sub Kegiatan maksimal ${MAX_CATATAN_SUBKEGIATAN} karakter.`;
+  }
+
+  const normNama = cleanNama.toLowerCase();
+  const prevNormNama = (editingContext?.previousNama || '').trim().toLowerCase();
+  const dupNama = existingList.find((item) => {
+    if (editingContext?.id && item.id === editingContext.id) return false;
+    const itemNorm = item.nama.trim().toLowerCase();
+    if (prevNormNama && itemNorm === prevNormNama) return false;
+    return itemNorm === normNama;
+  });
+  if (dupNama) {
+    return `Sub Kegiatan "${dupNama.nama}" sudah terdaftar.`;
+  }
+
+  if (cleanKode) {
+    const normKode = cleanKode.toLowerCase();
+    const dupKode = existingList.find((item) => {
+      if (editingContext?.id && item.id === editingContext.id) return false;
+      const itemNorm = item.nama.trim().toLowerCase();
+      if (prevNormNama && itemNorm === prevNormNama) return false;
+      return (item.kodeSubKegiatan || '').trim().toLowerCase() === normKode;
+    });
+    if (dupKode) {
+      return `Kode Sub Kegiatan "${cleanKode}" sudah dipakai oleh "${dupKode.nama}".`;
+    }
+  }
+
+  return null;
+}
+
+export function summarizeSubKegiatanMaster(
+  masterList: SubKegiatanMaster[],
+  rekeningList: RekeningAnggaran[],
+  paketList: PaketPekerjaan[],
+  todayIso: string = getTodayLocalIso()
+): SubKegiatanSummaryItem[] {
+  const map = new Map<string, SubKegiatanSummaryItem>();
+
+  for (const m of masterList) {
+    const cleanNama = (m.nama || '').trim();
+    if (!cleanNama) continue;
+    const key = `name:${cleanNama.toLowerCase()}`;
+    const cleanKode = (m.kodeSubKegiatan || '').trim() || undefined;
+    map.set(key, {
+      id: m.id,
+      isMasterPersisted: true,
+      kodeSubKegiatan: cleanKode,
+      nama: cleanNama,
+      catatan: (m.catatan || '').trim() || undefined,
+      rekeningCount: 0,
+      paketCount: 0,
+      totalPagu: 0,
+      rekeningIds: [],
+      paketIds: [],
+      groupKey: key,
+    });
+  }
+
+  const rekSummaries = summarizeRekeningAnggaran(
+    rekeningList,
+    paketList,
+    todayIso,
+    masterList
+  );
+
+  for (const rs of rekSummaries) {
+    if (rs.subKegiatanGroupKey === '__unassigned__') continue;
+    const key = rs.subKegiatanGroupKey;
+    const existing = map.get(key);
+    if (existing) {
+      existing.rekeningCount += 1;
+      existing.totalPagu += rs.rekening.paguAnggaran;
+      existing.rekeningIds.push(rs.rekening.id);
+      if (!existing.kodeSubKegiatan && rs.subKegiatanPrefix) {
+        existing.kodeSubKegiatan = rs.subKegiatanPrefix;
+      }
+    } else {
+      map.set(key, {
+        isMasterPersisted: false,
+        kodeSubKegiatan: rs.subKegiatanPrefix,
+        nama: rs.subKegiatanLabel,
+        rekeningCount: 1,
+        paketCount: 0,
+        totalPagu: rs.rekening.paguAnggaran,
+        rekeningIds: [rs.rekening.id],
+        paketIds: [],
+        groupKey: key,
+      });
+    }
+  }
+
+  for (const pkt of paketList) {
+    const cleanSub = (pkt.subKegiatan || '').trim();
+    if (!cleanSub || cleanSub === '-') continue;
+    const key = `name:${cleanSub.toLowerCase()}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.paketCount += 1;
+      existing.paketIds.push(pkt.id);
+      if (!existing.kodeSubKegiatan) {
+        const prefix = extractSubKegiatanPrefix(pkt.kodeRekening);
+        if (prefix) existing.kodeSubKegiatan = prefix;
+      }
+    } else {
+      const prefix = extractSubKegiatanPrefix(pkt.kodeRekening) || undefined;
+      map.set(key, {
+        isMasterPersisted: false,
+        kodeSubKegiatan: prefix,
+        nama: cleanSub,
+        rekeningCount: 0,
+        paketCount: 1,
+        totalPagu: 0,
+        rekeningIds: [],
+        paketIds: [pkt.id],
+        groupKey: key,
+      });
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    const keyA = a.kodeSubKegiatan || a.nama;
+    const keyB = b.kodeSubKegiatan || b.nama;
+    const cmp = keyA.localeCompare(keyB, 'id-ID');
+    if (cmp !== 0) return cmp;
+    return a.nama.localeCompare(b.nama, 'id-ID');
+  });
 }
 
 export function filterRekeningByTahun(

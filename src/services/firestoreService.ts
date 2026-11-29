@@ -36,6 +36,7 @@ import {
   SkemaPembayaran,
   StatusPencairan,
   StatusTahapPekerjaan,
+  SubKegiatanMaster,
   SuratMasuk,
   TahapPekerjaan,
   TahapTindakLanjutId,
@@ -48,6 +49,7 @@ import {
 } from '../data/initialData';
 import { normalizeRiwayatCatatan } from '../utils/disposisiLogic';
 import { buildNotifikasiDocId } from '../utils/notifikasiLogic';
+import { extractSubKegiatanPrefix } from '../utils/pekerjaanLogic';
 
 export const INTERNAL_WORKSPACE_ID = 'internal_wasdal';
 
@@ -90,6 +92,8 @@ const LIMITS = {
   MAX_MAMIN_RINCIAN: 30,
   MAX_TAHAPAN_PEKERJAAN: 30,
   MAX_TERMIN_PEKERJAAN: 20,
+  KODE_SUBKEGIATAN: 100,
+  SUBKEGIATAN_CATATAN: 500,
 };
 
 const pdfMemoryCache = new Map<string, string>();
@@ -1832,6 +1836,240 @@ function docToRekeningAnggaran(
     createdAt: formatTimestamp(data.createdAt),
     updatedAt: formatTimestamp(data.updatedAt),
   };
+}
+
+export interface SubKegiatanMutationPayload {
+  kodeSubKegiatan?: string;
+  nama: string;
+  catatan?: string;
+}
+
+function docToSubKegiatanMaster(
+  id: string,
+  data: Record<string, unknown>
+): SubKegiatanMaster {
+  return {
+    id,
+    kodeSubKegiatan: (data.kodeSubKegiatan as string | undefined) || undefined,
+    nama: (data.nama as string) || '',
+    catatan: (data.catatan as string | undefined) || undefined,
+    dibuatOlehId: (data.dibuatOlehId as string) || '',
+    dibuatOlehNama: (data.dibuatOlehNama as string) || '',
+    createdAt: formatTimestamp(data.createdAt),
+    updatedAt: formatTimestamp(data.updatedAt),
+  };
+}
+
+export function subscribeSubKegiatan(
+  onData: (list: SubKegiatanMaster[]) => void,
+  onError: (err: Error) => void
+) {
+  const path = 'subKegiatan';
+  const q = query(collection(db, path), where('ownerId', '==', INTERNAL_WORKSPACE_ID));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((docSnap) =>
+        docToSubKegiatanMaster(docSnap.id, docSnap.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => {
+        const keyA = a.kodeSubKegiatan || a.nama;
+        const keyB = b.kodeSubKegiatan || b.nama;
+        const cmp = keyA.localeCompare(keyB, 'id-ID');
+        if (cmp !== 0) return cmp;
+        return a.nama.localeCompare(b.nama, 'id-ID');
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createSubKegiatanDb(
+  input: SubKegiatanMutationPayload,
+  creator: { id: string; nama: string }
+): Promise<SubKegiatanMaster> {
+  const id = `subkeg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const path = `subKegiatan/${id}`;
+  const cleanNama = clampStr(input.nama, LIMITS.KEGIATAN_NAMA) || '-';
+  const cleanKode = input.kodeSubKegiatan?.trim()
+    ? clampStr(input.kodeSubKegiatan, LIMITS.KODE_SUBKEGIATAN)
+    : undefined;
+  const cleanCatatan = input.catatan?.trim()
+    ? clampStr(input.catatan, LIMITS.SUBKEGIATAN_CATATAN)
+    : undefined;
+  const cleanCreatorId = clampStr(creator.id, LIMITS.ID) || 'system';
+  const cleanCreatorNama = clampStr(creator.nama, LIMITS.NAMA) || 'Tim Wasdal';
+
+  const payload: Record<string, unknown> = {
+    ownerId: INTERNAL_WORKSPACE_ID,
+    nama: cleanNama,
+    dibuatOlehId: cleanCreatorId,
+    dibuatOlehNama: cleanCreatorNama,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (cleanKode) {
+    payload.kodeSubKegiatan = cleanKode;
+  }
+  if (cleanCatatan) {
+    payload.catatan = cleanCatatan;
+  }
+
+  try {
+    await setDoc(doc(db, 'subKegiatan', id), payload);
+    const nowStamp = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    return {
+      id,
+      kodeSubKegiatan: cleanKode,
+      nama: cleanNama,
+      catatan: cleanCatatan,
+      dibuatOlehId: cleanCreatorId,
+      dibuatOlehNama: cleanCreatorNama,
+      createdAt: nowStamp,
+      updatedAt: nowStamp,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSubKegiatanDb(params: {
+  id?: string;
+  previousNama?: string;
+  previousKodeSubKegiatan?: string;
+  input: SubKegiatanMutationPayload;
+  creator: { id: string; nama: string };
+}): Promise<{ id: string; updatedRekeningCount: number; updatedPaketCount: number }> {
+  const cleanNama = clampStr(params.input.nama, LIMITS.KEGIATAN_NAMA) || '-';
+  const cleanKode = params.input.kodeSubKegiatan?.trim()
+    ? clampStr(params.input.kodeSubKegiatan, LIMITS.KODE_SUBKEGIATAN)
+    : undefined;
+  const cleanCatatan = params.input.catatan?.trim()
+    ? clampStr(params.input.catatan, LIMITS.SUBKEGIATAN_CATATAN)
+    : undefined;
+  const targetId =
+    params.id || `subkeg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const path = `subKegiatan/${targetId}`;
+  const cleanCreatorId = clampStr(params.creator.id, LIMITS.ID) || 'system';
+  const cleanCreatorNama = clampStr(params.creator.nama, LIMITS.NAMA) || 'Tim Wasdal';
+
+  try {
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+    if (params.id) {
+      ops.push((batch) =>
+        batch.update(doc(db, 'subKegiatan', params.id!), {
+          kodeSubKegiatan: cleanKode ? cleanKode : deleteField(),
+          nama: cleanNama,
+          catatan: cleanCatatan ? cleanCatatan : deleteField(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } else {
+      const createPayload: Record<string, unknown> = {
+        ownerId: INTERNAL_WORKSPACE_ID,
+        nama: cleanNama,
+        dibuatOlehId: cleanCreatorId,
+        dibuatOlehNama: cleanCreatorNama,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanKode) createPayload.kodeSubKegiatan = cleanKode;
+      if (cleanCatatan) createPayload.catatan = cleanCatatan;
+      ops.push((batch) => batch.set(doc(db, 'subKegiatan', targetId), createPayload));
+    }
+
+    const prevNamaTrimmed = (params.previousNama || '').trim();
+    const prevNorm = prevNamaTrimmed.toLowerCase();
+    const prevKodeNorm = (params.previousKodeSubKegiatan || '').trim().toLowerCase();
+    const newKodeNorm = (cleanKode || '').trim().toLowerCase();
+    const shouldPropagate =
+      (prevNamaTrimmed !== '' && prevNamaTrimmed !== cleanNama) ||
+      (cleanKode && !params.id);
+
+    let updatedRekeningCount = 0;
+    let updatedPaketCount = 0;
+
+    if (shouldPropagate) {
+      const [rekSnap, paketSnap] = await Promise.all([
+        getDocs(
+          query(collection(db, 'rekeningAnggaran'), where('ownerId', '==', INTERNAL_WORKSPACE_ID))
+        ),
+        getDocs(
+          query(collection(db, 'paketPekerjaan'), where('ownerId', '==', INTERNAL_WORKSPACE_ID))
+        ),
+      ]);
+
+      for (const docSnap of rekSnap.docs) {
+        const data = docSnap.data();
+        const rekSub = typeof data.subKegiatan === 'string' ? data.subKegiatan.trim() : '';
+        const rekPrefix = extractSubKegiatanPrefix(
+          typeof data.kodeRekening === 'string' ? data.kodeRekening : ''
+        ).toLowerCase();
+        const matchesByName = prevNorm !== '' && rekSub.toLowerCase() === prevNorm;
+        const matchesByPrefix =
+          !rekSub &&
+          rekPrefix !== '' &&
+          ((prevKodeNorm !== '' && rekPrefix === prevKodeNorm) ||
+            (newKodeNorm !== '' && rekPrefix === newKodeNorm));
+        if ((matchesByName || matchesByPrefix) && rekSub !== cleanNama) {
+          updatedRekeningCount += 1;
+          ops.push((batch) =>
+            batch.update(docSnap.ref, {
+              subKegiatan: cleanNama,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+
+      if (prevNorm !== '') {
+        for (const docSnap of paketSnap.docs) {
+          const data = docSnap.data();
+          const pktSub = typeof data.subKegiatan === 'string' ? data.subKegiatan.trim() : '';
+          if (pktSub.toLowerCase() === prevNorm && pktSub !== cleanNama) {
+            updatedPaketCount += 1;
+            ops.push((batch) =>
+              batch.update(docSnap.ref, {
+                subKegiatan: cleanNama,
+                updatedAt: serverTimestamp(),
+              })
+            );
+          }
+        }
+      }
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const applyOp of ops.slice(i, i + CHUNK_SIZE)) {
+        applyOp(batch);
+      }
+      await batch.commit();
+    }
+
+    return { id: targetId, updatedRekeningCount, updatedPaketCount };
+  } catch (error) {
+    handleFirestoreError(error, params.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSubKegiatanDb(subKegiatanId: string): Promise<void> {
+  const path = `subKegiatan/${subKegiatanId}`;
+  try {
+    await deleteDoc(doc(db, 'subKegiatan', subKegiatanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export function subscribeRekeningAnggaran(

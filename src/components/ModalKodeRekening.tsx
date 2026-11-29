@@ -13,7 +13,12 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { PaketPekerjaan, RekeningAnggaran, RekeningMaminItem } from '../types';
+import {
+  PaketPekerjaan,
+  RekeningAnggaran,
+  RekeningMaminItem,
+  SubKegiatanMaster,
+} from '../types';
 import { RekeningAnggaranMutationPayload } from '../services/firestoreService';
 import {
   MAX_HARGA_PER_PAX,
@@ -51,6 +56,7 @@ interface ModalKodeRekeningProps {
   onClose: () => void;
   rekeningList: RekeningAnggaran[];
   paketList: PaketPekerjaan[];
+  subKegiatanList?: SubKegiatanMaster[];
   onSaveRekening: (
     payload: RekeningAnggaranMutationPayload,
     editingId?: string
@@ -66,6 +72,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   onClose,
   rekeningList,
   paketList,
+  subKegiatanList = [],
   onSaveRekening,
   onRolloverRekening,
   onDeleteRekening,
@@ -220,12 +227,18 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   }, [showRolloverPanel, rekeningList, rolloverSourceYear, rolloverTargetYearText, rolloverCopyPagu]);
 
   const summaries = useMemo(
-    () => summarizeRekeningAnggaran(rekeningList, paketList, todayIso),
-    [rekeningList, paketList, todayIso]
+    () => summarizeRekeningAnggaran(rekeningList, paketList, todayIso, subKegiatanList),
+    [rekeningList, paketList, todayIso, subKegiatanList]
   );
 
   const subKegiatanSuggestions = useMemo(() => {
     const seen = new Map<string, string>();
+    for (const s of subKegiatanList) {
+      const clean = (s.nama || '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.set(clean.toLowerCase(), clean);
+      }
+    }
     for (const r of rekeningList) {
       const clean = (r.subKegiatan || '').trim();
       if (clean && !seen.has(clean.toLowerCase())) {
@@ -239,16 +252,20 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
       }
     }
     return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'id-ID'));
-  }, [rekeningList, paketList]);
+  }, [subKegiatanList, rekeningList, paketList]);
 
   const detectedSubKegiatanFromPrefix = useMemo(() => {
     const prefix = extractSubKegiatanPrefix(kodeRekening);
     if (!prefix) return '';
+    const matchFromMaster = subKegiatanList.find(
+      (m) => (m.kodeSubKegiatan || '').trim() === prefix
+    );
+    if (matchFromMaster?.nama) return matchFromMaster.nama.trim();
     const matchFromSummary = summaries.find(
       (s) => s.subKegiatanPrefix === prefix && s.subKegiatan
     );
     return matchFromSummary?.subKegiatan || '';
-  }, [kodeRekening, summaries]);
+  }, [kodeRekening, subKegiatanList, summaries]);
 
   const filteredSummaries = useMemo(
     () =>

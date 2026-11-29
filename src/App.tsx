@@ -30,6 +30,10 @@ import {
   ModalCetakPekerjaanInitialState,
 } from './components/ModalCetakPekerjaan';
 import { ModalKodeRekening } from './components/ModalKodeRekening';
+import {
+  ModalSubKegiatan,
+  SubKegiatanEditTarget,
+} from './components/ModalSubKegiatan';
 import { 
   AgendaEvent,
   AkunKredensial,
@@ -37,6 +41,7 @@ import {
   NotifikasiDisposisi,
   PaketPekerjaan,
   RekeningAnggaran,
+  SubKegiatanMaster,
   SuratMasuk, 
   Personel, 
   PejabatConfig, 
@@ -82,17 +87,20 @@ import {
   AgendaReschedulePayload,
   PaketPekerjaanMutationPayload,
   RekeningAnggaranMutationPayload,
+  SubKegiatanMutationPayload,
   cancelAgendaEventDb,
   createAgendaEventDb,
   createPaketPekerjaanDb,
   createPersonelDb,
   createRekeningAnggaranBatchDb,
   createRekeningAnggaranDb,
+  createSubKegiatanDb,
   createSuratMasukDb,
   deleteAgendaEventDb,
   deletePaketPekerjaanDb,
   deletePersonelDb,
   deleteRekeningAnggaranDb,
+  deleteSubKegiatanDb,
   deleteSuratDb,
   ensureWorkspaceInitialized,
   isChunkedPdfUrl,
@@ -108,6 +116,7 @@ import {
   subscribePaketPekerjaan,
   subscribePersonel,
   subscribeRekeningAnggaran,
+  subscribeSubKegiatan,
   subscribeSuratMasuk,
   subscribeWorkspace,
   syncDisposisiNotificationsDb,
@@ -119,10 +128,12 @@ import {
   updateRekeningAnggaranDb,
   updateStageOrCatatanDb,
   updateStatusSelesaiDb,
+  updateSubKegiatanDb,
   updateSuratMasukDb,
   updateWorkspacePejabatDb,
   uploadSuratKeluarDb,
 } from './services/firestoreService';
+import { summarizeSubKegiatanMaster } from './utils/pekerjaanLogic';
 
 const AUTH_ACCOUNT_STORAGE_KEY = 'sipantau_auth_account_id';
 const AUTH_LAST_ACTIVITY_STORAGE_KEY = 'sipantau_last_activity_at';
@@ -142,6 +153,7 @@ export default function App() {
   const [agendaList, setAgendaList] = useState<AgendaEvent[]>([]);
   const [paketPekerjaanList, setPaketPekerjaanList] = useState<PaketPekerjaan[]>([]);
   const [rekeningList, setRekeningList] = useState<RekeningAnggaran[]>([]);
+  const [subKegiatanList, setSubKegiatanList] = useState<SubKegiatanMaster[]>([]);
   const [notifikasiList, setNotifikasiList] = useState<NotifikasiDisposisi[]>([]);
   const [personelList, setPersonelList] = useState<Personel[]>(INITIAL_PERSONEL);
   const [pejabatConfig, setPejabatConfig] = useState<PejabatConfig>(INITIAL_PEJABAT);
@@ -280,6 +292,9 @@ export default function App() {
     ModalCetakPekerjaanInitialState | undefined
   >(undefined);
   const [isModalKodeRekeningOpen, setIsModalKodeRekeningOpen] = useState(false);
+  const [isModalSubKegiatanOpen, setIsModalSubKegiatanOpen] = useState(false);
+  const [selectedSubKegiatanTarget, setSelectedSubKegiatanTarget] =
+    useState<SubKegiatanEditTarget | null>(null);
 
   const selectedSuratForEdit = suratList.find((s) => s.id === selectedSuratForEditId) || null;
   const selectedSuratForDisposisi = suratList.find((s) => s.id === selectedSuratForDisposisiId) || null;
@@ -329,6 +344,7 @@ export default function App() {
     let unsubAgenda: (() => void) | undefined;
     let unsubPekerjaan: (() => void) | undefined;
     let unsubRekening: (() => void) | undefined;
+    let unsubSubKegiatan: (() => void) | undefined;
     let unsubNotifikasi: (() => void) | undefined;
 
     const readyFlags = {
@@ -338,6 +354,7 @@ export default function App() {
       agenda: false,
       pekerjaan: false,
       rekening: false,
+      subKegiatan: false,
       surat: false,
       notifikasi: false,
     };
@@ -351,6 +368,7 @@ export default function App() {
         readyFlags.agenda &&
         readyFlags.pekerjaan &&
         readyFlags.rekening &&
+        readyFlags.subKegiatan &&
         readyFlags.surat &&
         readyFlags.notifikasi
       ) {
@@ -405,6 +423,13 @@ export default function App() {
           },
           (err) => setAsyncError(err)
         );
+        unsubSubKegiatan = subscribeSubKegiatan(
+          (list) => {
+            setSubKegiatanList(list);
+            markReady('subKegiatan');
+          },
+          (err) => setAsyncError(err)
+        );
         unsubSurat = subscribeSuratMasuk(
           (list) => {
             setSuratList(list);
@@ -434,6 +459,7 @@ export default function App() {
       unsubAgenda?.();
       unsubPekerjaan?.();
       unsubRekening?.();
+      unsubSubKegiatan?.();
       unsubSurat?.();
       unsubNotifikasi?.();
     };
@@ -1020,6 +1046,8 @@ export default function App() {
     setIsModalCetakPekerjaanOpen(false);
     setCetakPekerjaanInit(undefined);
     setIsModalKodeRekeningOpen(false);
+    setIsModalSubKegiatanOpen(false);
+    setSelectedSubKegiatanTarget(null);
     if (reason === 'idle') {
       setSessionNotice(IDLE_EXPIRED_NOTICE);
       showToast('Sesi Anda berakhir. Silakan masuk kembali.');
@@ -1295,6 +1323,58 @@ export default function App() {
     await deleteRekeningAnggaranDb(rekeningId);
     showToast(
       `Kode Rekening ${target ? `"${target.kodeRekening}"` : ''} berhasil dihapus.`
+    );
+  };
+
+  const handleSaveSubKegiatan = async (params: {
+    id?: string;
+    previousNama?: string;
+    previousKodeSubKegiatan?: string;
+    input: SubKegiatanMutationPayload;
+  }) => {
+    const isEditing = Boolean(params.id || params.previousNama);
+    if (isEditing) {
+      const res = await updateSubKegiatanDb({
+        id: params.id,
+        previousNama: params.previousNama,
+        previousKodeSubKegiatan: params.previousKodeSubKegiatan,
+        input: params.input,
+        creator: {
+          id: currentUser.id,
+          nama: currentUser.nama,
+        },
+      });
+      const syncedTotal = res.updatedRekeningCount + res.updatedPaketCount;
+      showToast(
+        syncedTotal > 0
+          ? `Sub Kegiatan "${params.input.nama}" diperbarui (${res.updatedRekeningCount} rekening & ${res.updatedPaketCount} kegiatan tersinkron).`
+          : `Sub Kegiatan "${params.input.nama}" berhasil diperbarui.`
+      );
+    } else {
+      const created = await createSubKegiatanDb(params.input, {
+        id: currentUser.id,
+        nama: currentUser.nama,
+      });
+      showToast(`Sub Kegiatan "${created.nama}" berhasil ditambahkan.`);
+    }
+  };
+
+  const handleDeleteSubKegiatan = async (subKegiatanId: string) => {
+    const summaryItems = summarizeSubKegiatanMaster(
+      subKegiatanList,
+      rekeningList,
+      paketPekerjaanList
+    );
+    const target = summaryItems.find((s) => s.id === subKegiatanId);
+    if (target && (target.rekeningCount > 0 || target.paketCount > 0)) {
+      throw new Error(
+        `Sub Kegiatan masih digunakan oleh ${target.rekeningCount} Kode Rekening dan ${target.paketCount} Paket Kegiatan.`
+      );
+    }
+    const masterDoc = subKegiatanList.find((s) => s.id === subKegiatanId);
+    await deleteSubKegiatanDb(subKegiatanId);
+    showToast(
+      `Sub Kegiatan ${masterDoc ? `"${masterDoc.nama}"` : ''} berhasil dihapus.`
     );
   };
 
@@ -1775,6 +1855,7 @@ export default function App() {
           <PekerjaanView
             paketList={paketPekerjaanList}
             rekeningList={rekeningList}
+            subKegiatanList={subKegiatanList}
             personelList={personelList}
             currentUser={currentUser}
             currentRole={currentRole}
@@ -1791,6 +1872,10 @@ export default function App() {
               setIsModalWorkflowOpen(true);
             }}
             onOpenKelolaRekening={() => setIsModalKodeRekeningOpen(true)}
+            onOpenKelolaSubKegiatan={(target) => {
+              setSelectedSubKegiatanTarget(target || null);
+              setIsModalSubKegiatanOpen(true);
+            }}
             onOpenPrint={(opts) => {
               setCetakPekerjaanInit({
                 mode: opts.selectedPaketId ? 'kartu' : 'rekap',
@@ -1984,6 +2069,7 @@ export default function App() {
           personelList={personelList}
           rekeningList={rekeningList}
           paketList={paketPekerjaanList}
+          subKegiatanList={subKegiatanList}
           onCreateRekening={handleCreateRekeningInline}
           onSave={handleSavePaketPekerjaan}
           onDeletePaket={handleDeletePaketPekerjaan}
@@ -2033,9 +2119,27 @@ export default function App() {
           onClose={() => setIsModalKodeRekeningOpen(false)}
           rekeningList={rekeningList}
           paketList={paketPekerjaanList}
+          subKegiatanList={subKegiatanList}
           onSaveRekening={handleSaveRekeningAnggaran}
           onRolloverRekening={handleRolloverRekeningAnggaran}
           onDeleteRekening={handleDeleteRekeningAnggaran}
+        />
+      )}
+
+      {/* 14. Modal Kelola Master Sub Kegiatan */}
+      {isModalSubKegiatanOpen && (
+        <ModalSubKegiatan
+          isOpen={isModalSubKegiatanOpen}
+          onClose={() => {
+            setIsModalSubKegiatanOpen(false);
+            setSelectedSubKegiatanTarget(null);
+          }}
+          subKegiatanList={subKegiatanList}
+          rekeningList={rekeningList}
+          paketList={paketPekerjaanList}
+          initialEditTarget={selectedSubKegiatanTarget}
+          onSaveSubKegiatan={handleSaveSubKegiatan}
+          onDeleteSubKegiatan={handleDeleteSubKegiatan}
         />
       )}
 

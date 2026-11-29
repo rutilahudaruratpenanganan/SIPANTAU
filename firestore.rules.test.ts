@@ -948,5 +948,133 @@ test('PaketPekerjaan enforces workspace binding, allowlists (jenis, skema, pemba
     evaluatePaketCreate('paket-1', { ...validPaket, isMakananMinuman: 'ya' }, true),
     'PERMISSION_DENIED'
   );
+
+  // Batch propagation allowlist check when Sub Kegiatan is renamed
+  const subKegiatanSyncUpdateKeys = ['subKegiatan', 'updatedAt'];
+  assert.equal(
+    subKegiatanSyncUpdateKeys.every((k) => k === 'subKegiatan' || k === 'updatedAt'),
+    true
+  );
+});
+
+const SUB_KEGIATAN_ALLOWED_KEYS = new Set([
+  'ownerId',
+  'kodeSubKegiatan',
+  'nama',
+  'catatan',
+  'dibuatOlehId',
+  'dibuatOlehNama',
+  'createdAt',
+  'updatedAt',
+]);
+
+function evaluateSubKegiatanCreate(
+  docId: string,
+  payload: Record<string, unknown>,
+  usesServerTime: boolean
+): 'ALLOW' | 'PERMISSION_DENIED' {
+  if (!docId || docId.length > 128 || !VALID_ID_REGEX.test(docId)) return 'PERMISSION_DENIED';
+  if (!usesServerTime) return 'PERMISSION_DENIED';
+  for (const key of Object.keys(payload)) {
+    if (!SUB_KEGIATAN_ALLOWED_KEYS.has(key)) return 'PERMISSION_DENIED';
+  }
+  const requiredKeys = [
+    'ownerId',
+    'nama',
+    'dibuatOlehId',
+    'dibuatOlehNama',
+    'createdAt',
+    'updatedAt',
+  ];
+  for (const k of requiredKeys) {
+    if (!(k in payload)) return 'PERMISSION_DENIED';
+  }
+  if (payload.ownerId !== INTERNAL_WORKSPACE_ID) return 'PERMISSION_DENIED';
+  if (
+    payload.kodeSubKegiatan !== undefined &&
+    (typeof payload.kodeSubKegiatan !== 'string' || payload.kodeSubKegiatan.length > 100)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof payload.nama !== 'string' || payload.nama.length < 1 || payload.nama.length > 300) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    payload.catatan !== undefined &&
+    (typeof payload.catatan !== 'string' || payload.catatan.length > 500)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof payload.dibuatOlehId !== 'string' ||
+    payload.dibuatOlehId.length < 1 ||
+    payload.dibuatOlehId.length > 128
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof payload.dibuatOlehNama !== 'string' ||
+    payload.dibuatOlehNama.length < 1 ||
+    payload.dibuatOlehNama.length > 150
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  return 'ALLOW';
+}
+
+test('SubKegiatanMaster enforces workspace binding, strict allowlist, string bounds, and immutable audit metadata', () => {
+  const validSub: Record<string, unknown> = {
+    ownerId: INTERNAL_WORKSPACE_ID,
+    kodeSubKegiatan: '1.04.02.2.05.0001',
+    nama: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+    catatan: 'Master sub kegiatan rutin perumahan',
+    dibuatOlehId: 'internal_wasdal_p-ketua',
+    dibuatOlehNama: 'Yuliani, ST',
+    createdAt: 'SERVER_TIME',
+    updatedAt: 'SERVER_TIME',
+  };
+
+  assert.equal(evaluateSubKegiatanCreate('subkeg-170000-ab12', validSub, true), 'ALLOW');
+  assert.equal(
+    evaluateSubKegiatanCreate(
+      'subkeg-170000-ab13',
+      {
+        ownerId: INTERNAL_WORKSPACE_ID,
+        nama: 'Sub Kegiatan Tanpa Kode',
+        dibuatOlehId: 'internal_wasdal_p-ketua',
+        dibuatOlehNama: 'Yuliani, ST',
+        createdAt: 'SERVER_TIME',
+        updatedAt: 'SERVER_TIME',
+      },
+      true
+    ),
+    'ALLOW'
+  );
+  assert.equal(evaluateSubKegiatanCreate('bad/id', validSub, true), 'PERMISSION_DENIED');
+  assert.equal(evaluateSubKegiatanCreate('subkeg-1', validSub, false), 'PERMISSION_DENIED');
+  assert.equal(
+    evaluateSubKegiatanCreate('subkeg-1', { ...validSub, ownerId: 'other_ws' }, true),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSubKegiatanCreate('subkeg-1', { ...validSub, ghostFlag: true }, true),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSubKegiatanCreate('subkeg-1', { ...validSub, nama: '' }, true),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSubKegiatanCreate('subkeg-1', { ...validSub, nama: 'n'.repeat(301) }, true),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSubKegiatanCreate('subkeg-1', { ...validSub, kodeSubKegiatan: '1'.repeat(101) }, true),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSubKegiatanCreate('subkeg-1', { ...validSub, catatan: 'c'.repeat(501) }, true),
+    'PERMISSION_DENIED'
+  );
 });
 

@@ -796,6 +796,59 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SubKegiatanMaster": {
+      "title": "SubKegiatanMaster",
+      "description": "Master daftar Sub Kegiatan agar dapat dikelola (tambah, edit, hapus) secara terpusat",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "ID workspace internal bersama"
+        },
+        "kodeSubKegiatan": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Kode Sub Kegiatan SIPD opsional (mis. 1.04.02.2.05.0001)"
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Nama lengkap Sub Kegiatan"
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Catatan atau keterangan tambahan Sub Kegiatan"
+        },
+        "dibuatOlehId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "dibuatOlehNama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "nama",
+        "dibuatOlehId",
+        "dibuatOlehNama",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -834,6 +887,10 @@
     "/paketPekerjaan/{paketId}": {
       "schema": { "$ref": "#/entities/PaketPekerjaan" },
       "description": "Paket kegiatan dan pekerjaan beserta alur tahapan pelaksanaan"
+    },
+    "/subKegiatan/{subKegiatanId}": {
+      "schema": { "$ref": "#/entities/SubKegiatanMaster" },
+      "description": "Master Sub Kegiatan yang terhubung ke Kode Rekening dan Paket Kegiatan"
     }
   }
 }

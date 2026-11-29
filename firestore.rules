@@ -626,6 +626,9 @@ service cloud.firestore {
           'kodeRekening', 'namaRekening', 'tahunAnggaran', 'nilaiAnggaran', 'updatedAt'
         ])
         || affected.hasOnly([
+          'subKegiatan', 'updatedAt'
+        ])
+        || affected.hasOnly([
           'tahapan', 'tanggalSelesai', 'skemaPembayaran', 'terminPencairan',
           'statusPencairan', 'tanggalPencairan', 'mekanismePencairan', 'updatedAt'
         ]);
@@ -662,6 +665,47 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(paketId) && isInternalWorkspaceDoc(resource.data);
+    }
+
+    function isValidSubKegiatan(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nama', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kodeSubKegiatan', 'nama', 'catatan',
+          'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == 'internal_wasdal'
+        && (!('kodeSubKegiatan' in data) || (data.kodeSubKegiatan is string && data.kodeSubKegiatan.size() <= 100))
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 300
+        && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 500))
+        && data.dibuatOlehId is string && data.dibuatOlehId.size() >= 1 && data.dibuatOlehId.size() <= 128
+        && data.dibuatOlehNama is string && data.dibuatOlehNama.size() >= 1 && data.dibuatOlehNama.size() <= 150
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 10. Master Sub Kegiatan
+    match /subKegiatan/{subKegiatanId} {
+      allow get: if isValidId(subKegiatanId) && isInternalWorkspaceDoc(resource.data);
+      allow list: if isInternalWorkspaceDoc(resource.data);
+      allow create: if isValidId(subKegiatanId)
+        && isValidSubKegiatan(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(subKegiatanId)
+        && isInternalWorkspaceDoc(resource.data)
+        && isValidSubKegiatan(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.dibuatOlehId == resource.data.dibuatOlehId
+        && request.resource.data.dibuatOlehNama == resource.data.dibuatOlehNama
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'kodeSubKegiatan', 'nama', 'catatan', 'updatedAt'
+        ]);
+      allow delete: if isValidId(subKegiatanId) && isInternalWorkspaceDoc(resource.data);
     }
   }
 }

@@ -25,6 +25,7 @@ import {
   SkemaPembayaran,
   StatusPencairan,
   StatusTahapPekerjaan,
+  SubKegiatanMaster,
   TahapPekerjaan,
   TerminPekerjaan,
 } from '../types';
@@ -87,6 +88,7 @@ interface ModalPaketPekerjaanProps {
   personelList: Personel[];
   rekeningList: RekeningAnggaran[];
   paketList?: PaketPekerjaan[];
+  subKegiatanList?: SubKegiatanMaster[];
   onCreateRekening?: (
     payload: RekeningAnggaranMutationPayload
   ) => Promise<RekeningAnggaran>;
@@ -101,6 +103,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   personelList,
   rekeningList,
   paketList = [],
+  subKegiatanList = [],
   onCreateRekening,
   onSave,
   onDeletePaket,
@@ -441,11 +444,39 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
 
   const rekeningSummariesMap = useMemo(() => {
     const map = new Map<string, ReturnType<typeof summarizeRekeningAnggaran>[number]>();
-    for (const s of summarizeRekeningAnggaran(effectiveRekeningList, paketList)) {
+    for (const s of summarizeRekeningAnggaran(
+      effectiveRekeningList,
+      paketList,
+      getTodayLocalIso(),
+      subKegiatanList
+    )) {
       map.set(s.rekening.id, s);
     }
     return map;
-  }, [effectiveRekeningList, paketList]);
+  }, [effectiveRekeningList, paketList, subKegiatanList]);
+
+  const subKegiatanSuggestions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const s of subKegiatanList) {
+      const clean = (s.nama || '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.set(clean.toLowerCase(), clean);
+      }
+    }
+    for (const r of effectiveRekeningList) {
+      const clean = (r.subKegiatan || '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.set(clean.toLowerCase(), clean);
+      }
+    }
+    for (const p of paketList) {
+      const clean = (p.subKegiatan || '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.set(clean.toLowerCase(), clean);
+      }
+    }
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'id-ID'));
+  }, [subKegiatanList, effectiveRekeningList, paketList]);
 
   const sharedRekeningUsage = useMemo(() => {
     if (!selectedRekening) return null;
@@ -2210,11 +2241,18 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                   id="paket-sub-kegiatan"
                   type="text"
                   required
+                  maxLength={300}
+                  list="paket-subkegiatan-presets"
                   value={subKegiatan}
                   onChange={(e) => setSubKegiatan(e.target.value)}
                   placeholder="Contoh: Kajian Teknis Kelaikan Bangunan"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 text-slate-900"
                 />
+                <datalist id="paket-subkegiatan-presets">
+                  {subKegiatanSuggestions.map((sk) => (
+                    <option key={sk} value={sk} />
+                  ))}
+                </datalist>
               </div>
 
               <div className="sm:col-span-2">

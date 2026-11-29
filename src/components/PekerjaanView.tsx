@@ -25,7 +25,9 @@ import {
   Role,
   SkemaPembayaran,
   StatusPencairan,
+  SubKegiatanMaster,
 } from '../types';
+import { SubKegiatanEditTarget } from './ModalSubKegiatan';
 import {
   JENIS_PELAKSANAAN_LIST,
   PaketOverallStatus,
@@ -48,6 +50,7 @@ import {
   resolveTerminNominal,
   summarizeMakananMinuman,
   summarizeRekeningAnggaran,
+  summarizeSubKegiatanMaster,
   summarizeTerminPencairan,
 } from '../utils/pekerjaanLogic';
 
@@ -163,6 +166,7 @@ const UNASSIGNED_SUBKEGIATAN_THEME: SubKegiatanColorTheme = {
 interface PekerjaanViewProps {
   paketList: PaketPekerjaan[];
   rekeningList: RekeningAnggaran[];
+  subKegiatanList?: SubKegiatanMaster[];
   personelList: Personel[];
   currentUser: Personel;
   currentRole: Role;
@@ -170,6 +174,7 @@ interface PekerjaanViewProps {
   onOpenEdit: (paket: PaketPekerjaan) => void;
   onOpenWorkflow: (paket: PaketPekerjaan) => void;
   onOpenKelolaRekening: () => void;
+  onOpenKelolaSubKegiatan: (target?: SubKegiatanEditTarget) => void;
   onOpenPrint?: (opts: {
     selectedPaketId?: string;
     kodeRekening?: string | 'all';
@@ -187,10 +192,12 @@ interface PekerjaanViewProps {
 export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   paketList,
   rekeningList,
+  subKegiatanList = [],
   onOpenCreate,
   onOpenEdit,
   onOpenWorkflow,
   onOpenKelolaRekening,
+  onOpenKelolaSubKegiatan,
   onOpenPrint,
   onDeletePaket,
   onNotify,
@@ -227,15 +234,21 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
 
   const rekeningSummaries = useMemo(
     () =>
-      summarizeRekeningAnggaran(rekeningList, paketList, todayIso).filter(
+      summarizeRekeningAnggaran(rekeningList, paketList, todayIso, subKegiatanList).filter(
         (s) => selectedTahun === 'all' || s.rekening.tahunAnggaran === selectedTahun
       ),
-    [rekeningList, paketList, todayIso, selectedTahun]
+    [rekeningList, paketList, todayIso, subKegiatanList, selectedTahun]
   );
 
   const groupedRekeningSummaries = useMemo(
     () => groupRekeningSummariesBySubKegiatan(rekeningSummaries),
     [rekeningSummaries]
+  );
+
+  const subKegiatanCount = useMemo(
+    () =>
+      summarizeSubKegiatanMaster(subKegiatanList, rekeningList, paketList, todayIso).length,
+    [subKegiatanList, rekeningList, paketList, todayIso]
   );
 
   const sharedCountByDedupeKey = useMemo(() => {
@@ -329,8 +342,17 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
+            data-testid="btn-kelola-subkegiatan"
+            onClick={() => onOpenKelolaSubKegiatan()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Layers className="w-4 h-4 text-sky-700" />
+            <span>Kelola Sub Kegiatan ({subKegiatanCount})</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenKelolaRekening}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
           >
             <Landmark className="w-4 h-4 text-emerald-700" />
             <span>Kelola Kode Rekening ({rekeningList.length})</span>
@@ -464,18 +486,25 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                 {groupedRekeningSummaries.length} Sub Kegiatan · 1 Kode Rekening = 1 Pagu Anggaran (tidak ditotal ulang per kegiatan)
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onOpenKelolaSubKegiatan()}
+                className="font-semibold text-sky-700 hover:text-sky-900 underline cursor-pointer"
+              >
+                Kelola Sub Kegiatan
+              </button>
               <button
                 type="button"
                 onClick={onOpenKelolaRekening}
-                className="font-semibold text-emerald-700 hover:text-emerald-900 underline"
+                className="font-semibold text-emerald-700 hover:text-emerald-900 underline cursor-pointer"
               >
                 Kelola Rekening
               </button>
               <button
                 type="button"
                 onClick={() => setShowRekeningStrip((v) => !v)}
-                className="font-semibold text-slate-600 hover:text-slate-900"
+                className="font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
               >
                 {showRekeningStrip ? 'Sembunyikan' : 'Tampilkan'}
               </button>
@@ -539,6 +568,33 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                           Sisa: {group.totalSisaPagu < 0 ? '-' : ''}
                           {formatRupiah(Math.abs(group.totalSisaPagu))}
                         </span>
+                        {group.groupKey !== '__unassigned__' && (
+                          <button
+                            type="button"
+                            data-testid={`edit-group-subkegiatan-${groupIdx}`}
+                            aria-label={`Edit Sub Kegiatan ${group.subKegiatan}`}
+                            onClick={() => {
+                              const matchedMaster = subKegiatanList.find(
+                                (m) =>
+                                  m.nama.trim().toLowerCase() ===
+                                    group.subKegiatan.trim().toLowerCase() ||
+                                  (group.subKegiatanPrefix &&
+                                    m.kodeSubKegiatan?.trim() === group.subKegiatanPrefix)
+                              );
+                              onOpenKelolaSubKegiatan({
+                                id: matchedMaster?.id,
+                                kodeSubKegiatan:
+                                  matchedMaster?.kodeSubKegiatan || group.subKegiatanPrefix,
+                                nama: matchedMaster?.nama || group.subKegiatan,
+                                catatan: matchedMaster?.catatan,
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${theme.prefixBadge} hover:opacity-85`}
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            <span>Edit</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-testid={`toggle-subkegiatan-${groupIdx}`}
