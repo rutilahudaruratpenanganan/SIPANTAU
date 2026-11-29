@@ -27,6 +27,7 @@ import {
   formatTanggalDisplay,
   getAvailableKodeRekeningOptions,
   getAvailablePicNames,
+  getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
   getPaketDurasiHariKerja,
   getPaketTahunAnggaran,
@@ -2118,5 +2119,137 @@ test('Pagu Anggaran (Unik) menjumlahkan total seluruh pagu Sub Kegiatan termasuk
   assert.equal(emptyPacketsStats.jumlahRekeningUnik, 4);
   assert.equal(emptyPacketsStats.sisaPaguTotal, sumGroupPagu);
 });
+
+test('Filter per Sub Kegiatan: getAvailableSubKegiatanOptions, narrowing kode rekening, dan filterPaketPekerjaan', () => {
+  const rekList: RekeningAnggaran[] = [
+    {
+      id: 'rek-sub1',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+      uraian: 'Belanja Jasa Tenaga Ahli',
+      subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 883910625,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'rek-sub2',
+      kodeRekening: '1.04.02.2.06.0003 5.1.02.01.001.00052',
+      uraian: 'Belanja Makanan dan Minuman Rapat',
+      subKegiatan: 'KOORDINASI DAN SINKRONISASI PENGENDALIAN PEMBANGUNAN DAN PENGEMBANGAN PERUMAHAN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 93600000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+  const masterSub = [
+    {
+      id: 'sub-1',
+      kodeSubKegiatan: '1.04.02.2.05.0001',
+      nama: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'sub-2',
+      kodeSubKegiatan: '1.04.02.2.06.0003',
+      nama: 'KOORDINASI DAN SINKRONISASI PENGENDALIAN PEMBANGUNAN DAN PENGEMBANGAN PERUMAHAN',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+  const stages = buildTemplateTahapan('Perorangan');
+  const packets: PaketPekerjaan[] = [
+    {
+      id: 'p-a',
+      rekeningId: 'rek-sub1',
+      kodeRekening: rekList[0].kodeRekening,
+      namaRekening: rekList[0].uraian,
+      namaKegiatan: 'Keg Rusun',
+      subKegiatan: 'Tenaga Ahli Pengelolaan Rusun', // legacy sub-name inside packet, should still match via linked rekening!
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 883910625,
+      nilaiKontrak: 100000000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: stages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+    {
+      id: 'p-b',
+      rekeningId: 'rek-sub2',
+      kodeRekening: rekList[1].kodeRekening,
+      namaRekening: rekList[1].uraian,
+      namaKegiatan: 'Keg Pengawasan',
+      subKegiatan: 'Mamin Rapat Koordinasi',
+      jenisPelaksanaan: 'Badan Usaha',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 93600000,
+      nilaiKontrak: 25000000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: stages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+  ];
+
+  const subOpts = getAvailableSubKegiatanOptions(packets, rekList, masterSub, 2026);
+  assert.equal(subOpts.length, 2);
+  assert.equal(subOpts[0].kodeSubKegiatan, '1.04.02.2.05.0001');
+  assert.equal(subOpts[0].paketCount, 1);
+  assert.equal(subOpts[1].kodeSubKegiatan, '1.04.02.2.06.0003');
+  assert.equal(subOpts[1].paketCount, 1);
+
+  const onlySub1 = filterPaketPekerjaan(
+    packets,
+    { subKegiatan: subOpts[0].key, subKegiatanList: masterSub },
+    '2026-03-01',
+    rekList
+  );
+  assert.deepEqual(
+    onlySub1.map((p) => p.id),
+    ['p-a']
+  );
+
+  // Also works when filtering by Sub Kegiatan kode prefix directly
+  const onlySub2ByCode = filterPaketPekerjaan(
+    packets,
+    { subKegiatan: '1.04.02.2.06.0003', subKegiatanList: masterSub },
+    '2026-03-01',
+    rekList
+  );
+  assert.deepEqual(
+    onlySub2ByCode.map((p) => p.id),
+    ['p-b']
+  );
+
+  // Narrowing Kode Rekening options by Sub Kegiatan
+  const rekOptsSub1 = getAvailableKodeRekeningOptions(
+    packets,
+    rekList,
+    2026,
+    subOpts[0].key,
+    masterSub
+  );
+  assert.equal(rekOptsSub1.length, 1);
+  assert.equal(rekOptsSub1[0].kodeRekening, rekList[0].kodeRekening);
+});
+
 
 

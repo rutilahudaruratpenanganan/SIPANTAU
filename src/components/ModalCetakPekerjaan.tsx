@@ -17,6 +17,7 @@ import {
   SkemaKontrak,
   SkemaPembayaran,
   StatusPencairan,
+  SubKegiatanMaster,
 } from '../types';
 import {
   JENIS_PELAKSANAAN_LIST,
@@ -34,9 +35,12 @@ import {
   formatTanggalDisplay,
   getAvailableKodeRekeningOptions,
   getAvailablePicNames,
+  getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
   getPaketTahunAnggaran,
   getTodayLocalIso,
+  matchesSubKegiatanFilter,
+  normalizeKodeRekening,
   resolvePaketPaguInfo,
   resolveTerminNominal,
   summarizeMakananMinuman,
@@ -51,6 +55,7 @@ export type PrintPekerjaanMode = 'rekap' | 'kartu';
 export interface ModalCetakPekerjaanInitialState {
   mode?: PrintPekerjaanMode;
   selectedPaketId?: string | 'all';
+  subKegiatan?: string | 'all';
   kodeRekening?: string | 'all';
   tahunAnggaran?: number | 'all';
   jenisPelaksanaan?: JenisPelaksanaan | 'all';
@@ -68,6 +73,7 @@ interface ModalCetakPekerjaanProps {
   onClose: () => void;
   paketList: PaketPekerjaan[];
   rekeningList?: RekeningAnggaran[];
+  subKegiatanList?: SubKegiatanMaster[];
   pejabatConfig: PejabatConfig;
   initialState?: ModalCetakPekerjaanInitialState;
   onNotify?: (msg: string) => void;
@@ -78,6 +84,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
   onClose,
   paketList,
   rekeningList = [],
+  subKegiatanList = [],
   pejabatConfig,
   initialState,
   onNotify,
@@ -86,6 +93,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
 
   const [printMode, setPrintMode] = useState<PrintPekerjaanMode>('rekap');
   const [selectedPaketId, setSelectedPaketId] = useState<string | 'all'>('all');
+  const [subKegiatan, setSubKegiatan] = useState<string | 'all'>('all');
   const [kodeRekening, setKodeRekening] = useState<string | 'all'>('all');
   const [tahunAnggaran, setTahunAnggaran] = useState<number | 'all'>('all');
   const [jenisPelaksanaan, setJenisPelaksanaan] = useState<JenisPelaksanaan | 'all'>('all');
@@ -104,6 +112,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     if (!isOpen) return;
     setPrintMode(initialState?.mode || (initialState?.selectedPaketId ? 'kartu' : 'rekap'));
     setSelectedPaketId(initialState?.selectedPaketId || 'all');
+    setSubKegiatan(initialState?.subKegiatan ?? 'all');
     setKodeRekening(initialState?.kodeRekening ?? 'all');
     setTahunAnggaran(initialState?.tahunAnggaran ?? 'all');
     setJenisPelaksanaan(initialState?.jenisPelaksanaan ?? 'all');
@@ -121,9 +130,20 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     [paketList, rekeningList]
   );
   const availablePics = useMemo(() => getAvailablePicNames(paketList), [paketList]);
+  const subKegiatanFilterOptions = useMemo(
+    () => getAvailableSubKegiatanOptions(paketList, rekeningList, subKegiatanList, tahunAnggaran),
+    [paketList, rekeningList, subKegiatanList, tahunAnggaran]
+  );
   const rekeningFilterOptions = useMemo(
-    () => getAvailableKodeRekeningOptions(paketList, rekeningList, tahunAnggaran),
-    [paketList, rekeningList, tahunAnggaran]
+    () =>
+      getAvailableKodeRekeningOptions(
+        paketList,
+        rekeningList,
+        tahunAnggaran,
+        subKegiatan,
+        subKegiatanList
+      ),
+    [paketList, rekeningList, tahunAnggaran, subKegiatan, subKegiatanList]
   );
 
   const filteredList = useMemo(
@@ -131,6 +151,8 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
       filterPaketPekerjaan(
         paketList,
         {
+          subKegiatan,
+          subKegiatanList,
           kodeRekening,
           tahunAnggaran,
           jenisPelaksanaan,
@@ -148,6 +170,8 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     [
       paketList,
       rekeningList,
+      subKegiatanList,
+      subKegiatan,
       kodeRekening,
       tahunAnggaran,
       jenisPelaksanaan,
@@ -170,7 +194,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     return filteredList;
   }, [paketList, filteredList, selectedPaketId]);
 
-  const hasNonYearFilters =
+  const hasNonYearNonSubFilters =
     kodeRekening !== 'all' ||
     jenisPelaksanaan !== 'all' ||
     skemaKontrak !== 'all' ||
@@ -182,15 +206,36 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     searchQuery.trim() !== '' ||
     selectedPaketId !== 'all';
 
+  const allRekeningSummariesForScope = useMemo(
+    () => summarizeRekeningAnggaran(rekeningList, paketList, todayIso, subKegiatanList),
+    [rekeningList, paketList, todayIso, subKegiatanList]
+  );
+
+  const subScopedRekening = useMemo(() => {
+    if (subKegiatan === 'all') return rekeningList;
+    return allRekeningSummariesForScope
+      .filter((s) =>
+        matchesSubKegiatanFilter(
+          {
+            key: s.subKegiatanGroupKey,
+            label: s.subKegiatanLabel,
+            prefix: s.subKegiatanPrefix,
+          },
+          subKegiatan
+        )
+      )
+      .map((s) => s.rekening);
+  }, [rekeningList, allRekeningSummariesForScope, subKegiatan]);
+
   const scopedRekeningForStats = useMemo(
     () =>
       tahunAnggaran === 'all'
-        ? rekeningList
-        : rekeningList.filter((r) => r.tahunAnggaran === tahunAnggaran),
-    [rekeningList, tahunAnggaran]
+        ? subScopedRekening
+        : subScopedRekening.filter((r) => r.tahunAnggaran === tahunAnggaran),
+    [subScopedRekening, tahunAnggaran]
   );
 
-  const includeAllScopedMasterRekening = printMode === 'rekap' && !hasNonYearFilters;
+  const includeAllScopedMasterRekening = printMode === 'rekap' && !hasNonYearNonSubFilters;
 
   const activeItems = printMode === 'kartu' ? printableKartuList : filteredList;
   const stats = useMemo(
@@ -203,9 +248,23 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
       ),
     [activeItems, todayIso, includeAllScopedMasterRekening, scopedRekeningForStats, rekeningList]
   );
+
+  const subScopedPaket = useMemo(
+    () =>
+      subKegiatan === 'all'
+        ? paketList
+        : filterPaketPekerjaan(
+            paketList,
+            { subKegiatan, subKegiatanList },
+            todayIso,
+            rekeningList
+          ),
+    [paketList, rekeningList, subKegiatanList, subKegiatan, todayIso]
+  );
+
   const tahunSummaries = useMemo(
-    () => summarizePaketByTahunAnggaran(paketList, todayIso, rekeningList),
-    [paketList, todayIso, rekeningList]
+    () => summarizePaketByTahunAnggaran(subScopedPaket, todayIso, subScopedRekening),
+    [subScopedPaket, todayIso, subScopedRekening]
   );
   const jenisSummaries = useMemo(
     () => summarizePaketByJenis(filteredList, todayIso, rekeningList),
@@ -213,12 +272,33 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
   );
   const rekeningPrintSummaries = useMemo(
     () =>
-      summarizeRekeningAnggaran(rekeningList, activeItems, todayIso).filter(
+      summarizeRekeningAnggaran(rekeningList, activeItems, todayIso, subKegiatanList).filter(
         (s) =>
           (includeAllScopedMasterRekening || s.jumlahPaket > 0) &&
-          (tahunAnggaran === 'all' || s.rekening.tahunAnggaran === tahunAnggaran)
+          (tahunAnggaran === 'all' || s.rekening.tahunAnggaran === tahunAnggaran) &&
+          (subKegiatan === 'all' ||
+            matchesSubKegiatanFilter(
+              {
+                key: s.subKegiatanGroupKey,
+                label: s.subKegiatanLabel,
+                prefix: s.subKegiatanPrefix,
+              },
+              subKegiatan
+            )) &&
+          (kodeRekening === 'all' ||
+            normalizeKodeRekening(s.rekening.kodeRekening) ===
+              normalizeKodeRekening(kodeRekening))
       ),
-    [rekeningList, activeItems, todayIso, tahunAnggaran, includeAllScopedMasterRekening]
+    [
+      rekeningList,
+      activeItems,
+      todayIso,
+      subKegiatanList,
+      tahunAnggaran,
+      subKegiatan,
+      kodeRekening,
+      includeAllScopedMasterRekening,
+    ]
   );
   const sharedCountByDedupeKey = useMemo(() => {
     const counts = new Map<string, number>();
@@ -232,6 +312,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
   if (!isOpen) return null;
 
   const hasActiveFilters =
+    subKegiatan !== 'all' ||
     kodeRekening !== 'all' ||
     tahunAnggaran !== 'all' ||
     jenisPelaksanaan !== 'all' ||
@@ -246,6 +327,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
 
   const handleResetFilters = () => {
     setSelectedPaketId('all');
+    setSubKegiatan('all');
     setKodeRekening('all');
     setTahunAnggaran('all');
     setJenisPelaksanaan('all');
@@ -274,6 +356,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
   ) => {
     setSelectedPaketId('all');
     if (preset === 'all') {
+      setSubKegiatan('all');
       setKodeRekening('all');
     }
     setJenisPelaksanaan('all');
@@ -309,6 +392,10 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
   };
 
   const activeFilterLabels: string[] = [];
+  if (subKegiatan !== 'all') {
+    const matchedSub = subKegiatanFilterOptions.find((o) => o.key === subKegiatan);
+    activeFilterLabels.push(`Sub Kegiatan: ${matchedSub?.label || subKegiatan}`);
+  }
   if (kodeRekening !== 'all') {
     const matchedOpt = rekeningFilterOptions.find((o) => o.key === kodeRekening);
     activeFilterLabels.push(
@@ -587,7 +674,40 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
             })}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {subKegiatanFilterOptions.length > 0 && (
+              <select
+                aria-label="Filter cetak sub kegiatan"
+                data-testid="filter-cetak-subkegiatan"
+                value={subKegiatan}
+                onChange={(e) => {
+                  const nextSub = e.target.value;
+                  setSelectedPaketId('all');
+                  setSubKegiatan(nextSub);
+                  if (nextSub !== 'all' && kodeRekening !== 'all') {
+                    const stillValid = getAvailableKodeRekeningOptions(
+                      paketList,
+                      rekeningList,
+                      tahunAnggaran,
+                      nextSub,
+                      subKegiatanList
+                    ).some((o) => o.key === kodeRekening);
+                    if (!stillValid) {
+                      setKodeRekening('all');
+                    }
+                  }
+                }}
+                className="col-span-2 sm:col-span-3 lg:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-medium text-slate-800"
+              >
+                <option value="all">Semua Sub Kegiatan</option>
+                {subKegiatanFilterOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label} ({opt.paketCount} keg)
+                  </option>
+                ))}
+              </select>
+            )}
+
             {rekeningFilterOptions.length > 0 && (
               <select
                 aria-label="Filter cetak kode rekening"

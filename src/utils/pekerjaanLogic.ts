@@ -1723,10 +1723,224 @@ export function buildRolloverRekeningPreview(
   };
 }
 
+export interface SubKegiatanFilterOption {
+  key: string;
+  kodeSubKegiatan?: string;
+  nama: string;
+  label: string;
+  rekeningCount: number;
+  paketCount: number;
+  totalPagu: number;
+}
+
+export interface PaketSubKegiatanLookup {
+  rekIdToInfo: Map<string, { key: string; label: string; prefix?: string }>;
+  prefixToInfo: Map<string, { key: string; label: string; prefix?: string }>;
+  nameToInfo: Map<string, { key: string; label: string; prefix?: string }>;
+}
+
+export function buildPaketSubKegiatanLookup(
+  paketList: PaketPekerjaan[],
+  rekeningList: RekeningAnggaran[] = [],
+  subKegiatanList: SubKegiatanMaster[] = [],
+  todayIso: string = getTodayLocalIso()
+): PaketSubKegiatanLookup {
+  const rekIdToInfo = new Map<string, { key: string; label: string; prefix?: string }>();
+  const prefixToInfo = new Map<string, { key: string; label: string; prefix?: string }>();
+  const nameToInfo = new Map<string, { key: string; label: string; prefix?: string }>();
+
+  for (const master of subKegiatanList) {
+    const cleanNama = (master.nama || '').trim();
+    const cleanKode = (master.kodeSubKegiatan || '').trim() || undefined;
+    if (!cleanNama) continue;
+    const key = `name:${cleanNama.toLowerCase()}`;
+    const info = { key, label: cleanNama, prefix: cleanKode };
+    nameToInfo.set(cleanNama.toLowerCase(), info);
+    if (cleanKode && !prefixToInfo.has(cleanKode)) {
+      prefixToInfo.set(cleanKode, info);
+    }
+  }
+
+  const summaries = summarizeRekeningAnggaran(rekeningList, paketList, todayIso, subKegiatanList);
+  for (const s of summaries) {
+    if (s.subKegiatanGroupKey === '__unassigned__') continue;
+    const info = {
+      key: s.subKegiatanGroupKey,
+      label: s.subKegiatanLabel,
+      prefix: s.subKegiatanPrefix,
+    };
+    rekIdToInfo.set(s.rekening.id, info);
+    if (s.subKegiatanPrefix && !prefixToInfo.has(s.subKegiatanPrefix)) {
+      prefixToInfo.set(s.subKegiatanPrefix, info);
+    }
+    if (s.subKegiatan) {
+      const norm = s.subKegiatan.trim().toLowerCase();
+      if (norm && !nameToInfo.has(norm)) {
+        nameToInfo.set(norm, info);
+      }
+    }
+  }
+
+  return { rekIdToInfo, prefixToInfo, nameToInfo };
+}
+
+export function resolvePaketSubKegiatanMeta(
+  paket: Pick<
+    PaketPekerjaan,
+    'id' | 'rekeningId' | 'kodeRekening' | 'namaRekening' | 'nilaiAnggaran' | 'tahunAnggaran' | 'tanggalMulai' | 'subKegiatan'
+  >,
+  rekeningList: RekeningAnggaran[],
+  lookup: PaketSubKegiatanLookup
+): { key: string; label: string; prefix?: string } {
+  const paguInfo = resolvePaketPaguInfo(paket, rekeningList);
+  if (paguInfo.rekening) {
+    const fromRek = lookup.rekIdToInfo.get(paguInfo.rekening.id);
+    if (fromRek) return fromRek;
+  }
+
+  const prefix = extractSubKegiatanPrefix(paguInfo.kodeRekening || paket.kodeRekening) || undefined;
+  if (prefix) {
+    const fromPrefix = lookup.prefixToInfo.get(prefix);
+    if (fromPrefix) return fromPrefix;
+  }
+
+  const cleanSub = (paket.subKegiatan || '').trim();
+  if (cleanSub && cleanSub !== '-') {
+    const norm = cleanSub.toLowerCase();
+    const fromName = lookup.nameToInfo.get(norm);
+    if (fromName) return fromName;
+    return {
+      key: `name:${norm}`,
+      label: cleanSub,
+      prefix,
+    };
+  }
+
+  if (prefix) {
+    return {
+      key: `prefix:${prefix}`,
+      label: `Sub Kegiatan ${prefix}`,
+      prefix,
+    };
+  }
+
+  return {
+    key: '__unassigned__',
+    label: 'Belum Ada Sub Kegiatan',
+  };
+}
+
+export function matchesSubKegiatanFilter(
+  meta: { key: string; label: string; prefix?: string },
+  targetFilter: string
+): boolean {
+  const cleanTarget = (targetFilter || '').trim();
+  if (!cleanTarget || cleanTarget === 'all') return true;
+  if (meta.key === cleanTarget) return true;
+  const normTarget = cleanTarget.toLowerCase();
+  if (meta.label.trim().toLowerCase() === normTarget) return true;
+  if (meta.prefix && meta.prefix.trim().toLowerCase() === normTarget) return true;
+  if (`name:${normTarget}` === meta.key || `prefix:${normTarget}` === meta.key) return true;
+  return false;
+}
+
+export function getAvailableSubKegiatanOptions(
+  paketList: PaketPekerjaan[],
+  rekeningList: RekeningAnggaran[] = [],
+  subKegiatanList: SubKegiatanMaster[] = [],
+  filterTahun?: number | 'all'
+): SubKegiatanFilterOption[] {
+  const hasYearFilter = filterTahun !== undefined && filterTahun !== 'all';
+  const scopedRekening = hasYearFilter
+    ? rekeningList.filter((r) => r.tahunAnggaran === filterTahun)
+    : rekeningList;
+  const scopedPaket = hasYearFilter
+    ? paketList.filter((p) => getPaketTahunAnggaran(p) === filterTahun)
+    : paketList;
+
+  const lookup = buildPaketSubKegiatanLookup(scopedPaket, scopedRekening, subKegiatanList);
+  const summaries = summarizeRekeningAnggaran(
+    scopedRekening,
+    scopedPaket,
+    getTodayLocalIso(),
+    subKegiatanList
+  );
+  const grouped = groupRekeningSummariesBySubKegiatan(summaries);
+  const optionMap = new Map<string, SubKegiatanFilterOption>();
+
+  for (const g of grouped) {
+    if (g.groupKey === '__unassigned__') continue;
+    optionMap.set(g.groupKey, {
+      key: g.groupKey,
+      kodeSubKegiatan: g.subKegiatanPrefix,
+      nama: g.subKegiatan,
+      label: g.subKegiatanPrefix ? `${g.subKegiatanPrefix} — ${g.subKegiatan}` : g.subKegiatan,
+      rekeningCount: g.items.length,
+      paketCount: 0,
+      totalPagu: g.totalPagu,
+    });
+  }
+
+  for (const master of subKegiatanList) {
+    const cleanNama = (master.nama || '').trim();
+    if (!cleanNama) continue;
+    const key = `name:${cleanNama.toLowerCase()}`;
+    const cleanKode = (master.kodeSubKegiatan || '').trim() || undefined;
+    if (!optionMap.has(key) && !hasYearFilter) {
+      optionMap.set(key, {
+        key,
+        kodeSubKegiatan: cleanKode,
+        nama: cleanNama,
+        label: cleanKode ? `${cleanKode} — ${cleanNama}` : cleanNama,
+        rekeningCount: 0,
+        paketCount: 0,
+        totalPagu: 0,
+      });
+    } else if (optionMap.has(key) && cleanKode && !optionMap.get(key)!.kodeSubKegiatan) {
+      const existing = optionMap.get(key)!;
+      existing.kodeSubKegiatan = cleanKode;
+      existing.label = `${cleanKode} — ${existing.nama}`;
+    }
+  }
+
+  for (const p of scopedPaket) {
+    const meta = resolvePaketSubKegiatanMeta(p, scopedRekening, lookup);
+    if (meta.key === '__unassigned__') continue;
+    const existing = optionMap.get(meta.key);
+    if (existing) {
+      existing.paketCount += 1;
+      if (!existing.kodeSubKegiatan && meta.prefix) {
+        existing.kodeSubKegiatan = meta.prefix;
+        existing.label = `${meta.prefix} — ${existing.nama}`;
+      }
+    } else {
+      optionMap.set(meta.key, {
+        key: meta.key,
+        kodeSubKegiatan: meta.prefix,
+        nama: meta.label,
+        label: meta.prefix ? `${meta.prefix} — ${meta.label}` : meta.label,
+        rekeningCount: 0,
+        paketCount: 1,
+        totalPagu: 0,
+      });
+    }
+  }
+
+  return Array.from(optionMap.values()).sort((a, b) => {
+    const keyA = a.kodeSubKegiatan || a.nama;
+    const keyB = b.kodeSubKegiatan || b.nama;
+    const cmp = keyA.localeCompare(keyB, 'id-ID');
+    if (cmp !== 0) return cmp;
+    return a.nama.localeCompare(b.nama, 'id-ID');
+  });
+}
+
 export function getAvailableKodeRekeningOptions(
   paketList: PaketPekerjaan[],
   rekeningList: RekeningAnggaran[] = [],
-  filterTahun?: number | 'all'
+  filterTahun?: number | 'all',
+  filterSubKegiatan?: string | 'all',
+  subKegiatanList: SubKegiatanMaster[] = []
 ): Array<{
   key: string;
   kodeRekening: string;
@@ -1753,7 +1967,30 @@ export function getAvailableKodeRekeningOptions(
       ? paketList.filter((p) => getPaketTahunAnggaran(p) === filterTahun)
       : paketList;
 
+  const hasSubFilter = Boolean(filterSubKegiatan && filterSubKegiatan !== 'all');
+  const lookup = hasSubFilter
+    ? buildPaketSubKegiatanLookup(scopedPaket, scopedRekening, subKegiatanList)
+    : null;
+  const summariesForSub = hasSubFilter
+    ? summarizeRekeningAnggaran(scopedRekening, scopedPaket, getTodayLocalIso(), subKegiatanList)
+    : [];
+  const allowedRekIds = new Set<string>(
+    summariesForSub
+      .filter((s) =>
+        matchesSubKegiatanFilter(
+          {
+            key: s.subKegiatanGroupKey,
+            label: s.subKegiatanLabel,
+            prefix: s.subKegiatanPrefix,
+          },
+          filterSubKegiatan!
+        )
+      )
+      .map((s) => s.rekening.id)
+  );
+
   for (const r of scopedRekening) {
+    if (hasSubFilter && !allowedRekIds.has(r.id)) continue;
     const norm = normalizeKodeRekening(r.kodeRekening);
     if (norm && !map.has(norm)) {
       map.set(norm, {
@@ -1766,6 +2003,10 @@ export function getAvailableKodeRekeningOptions(
     }
   }
   for (const p of scopedPaket) {
+    if (hasSubFilter && lookup) {
+      const meta = resolvePaketSubKegiatanMeta(p, scopedRekening, lookup);
+      if (!matchesSubKegiatanFilter(meta, filterSubKegiatan!)) continue;
+    }
     const norm = normalizeKodeRekening(p.kodeRekening);
     if (norm && !map.has(norm)) {
       map.set(norm, {
@@ -2199,6 +2440,8 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
 
 export interface PekerjaanFilterOptions {
   searchQuery?: string;
+  subKegiatan?: string | 'all';
+  subKegiatanList?: SubKegiatanMaster[];
   rekeningId?: string | 'all';
   kodeRekening?: string | 'all';
   jenisPelaksanaan?: JenisPelaksanaan | 'all';
@@ -2217,8 +2460,20 @@ export function filterPaketPekerjaan(
   todayIso: string,
   rekeningList: RekeningAnggaran[] = []
 ): PaketPekerjaan[] {
+  const hasSubFilter = Boolean(filters.subKegiatan && filters.subKegiatan !== 'all');
+  const subLookup = hasSubFilter
+    ? buildPaketSubKegiatanLookup(list, rekeningList, filters.subKegiatanList || [], todayIso)
+    : null;
+
   return list.filter((item) => {
     const paguInfo = resolvePaketPaguInfo(item, rekeningList);
+
+    if (hasSubFilter && subLookup) {
+      const subMeta = resolvePaketSubKegiatanMeta(item, rekeningList, subLookup);
+      if (!matchesSubKegiatanFilter(subMeta, filters.subKegiatan!)) {
+        return false;
+      }
+    }
 
     if (
       filters.rekeningId &&

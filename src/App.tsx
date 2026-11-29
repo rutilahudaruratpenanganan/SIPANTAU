@@ -1880,6 +1880,7 @@ export default function App() {
               setCetakPekerjaanInit({
                 mode: opts.selectedPaketId ? 'kartu' : 'rekap',
                 selectedPaketId: opts.selectedPaketId || 'all',
+                subKegiatan: opts.subKegiatan,
                 kodeRekening: opts.kodeRekening,
                 tahunAnggaran: opts.tahunAnggaran,
                 jenisPelaksanaan: opts.jenisPelaksanaan,
@@ -2106,6 +2107,7 @@ export default function App() {
           }}
           paketList={paketPekerjaanList}
           rekeningList={rekeningList}
+          subKegiatanList={subKegiatanList}
           pejabatConfig={pejabatConfig}
           initialState={cetakPekerjaanInit}
           onNotify={showToast}

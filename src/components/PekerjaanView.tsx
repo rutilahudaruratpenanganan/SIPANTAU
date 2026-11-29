@@ -41,10 +41,12 @@ import {
   formatTanggalDdMmYyyy,
   formatTanggalDisplay,
   getAvailableKodeRekeningOptions,
+  getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
   getPaketTahunAnggaran,
   getTodayLocalIso,
   groupRekeningSummariesBySubKegiatan,
+  matchesSubKegiatanFilter,
   normalizeKodeRekening,
   resolvePaketPaguInfo,
   resolveTerminNominal,
@@ -177,6 +179,7 @@ interface PekerjaanViewProps {
   onOpenKelolaSubKegiatan: (target?: SubKegiatanEditTarget) => void;
   onOpenPrint?: (opts: {
     selectedPaketId?: string;
+    subKegiatan?: string | 'all';
     kodeRekening?: string | 'all';
     tahunAnggaran: number | 'all';
     jenisPelaksanaan: JenisPelaksanaan | 'all';
@@ -204,6 +207,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
 }) => {
   const todayIso = useMemo(() => getTodayLocalIso(), []);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSubKegiatan, setSelectedSubKegiatan] = useState<string | 'all'>('all');
   const [selectedKodeRekening, setSelectedKodeRekening] = useState<string | 'all'>('all');
   const [selectedTahun, setSelectedTahun] = useState<number | 'all'>('all');
   const [selectedJenis, setSelectedJenis] = useState<JenisPelaksanaan | 'all'>('all');
@@ -227,9 +231,21 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     [paketList, rekeningList]
   );
 
+  const subKegiatanFilterOptions = useMemo(
+    () => getAvailableSubKegiatanOptions(paketList, rekeningList, subKegiatanList, selectedTahun),
+    [paketList, rekeningList, subKegiatanList, selectedTahun]
+  );
+
   const rekeningFilterOptions = useMemo(
-    () => getAvailableKodeRekeningOptions(paketList, rekeningList, selectedTahun),
-    [paketList, rekeningList, selectedTahun]
+    () =>
+      getAvailableKodeRekeningOptions(
+        paketList,
+        rekeningList,
+        selectedTahun,
+        selectedSubKegiatan,
+        subKegiatanList
+      ),
+    [paketList, rekeningList, selectedTahun, selectedSubKegiatan, subKegiatanList]
   );
 
   const allRekeningSummaries = useMemo(
@@ -245,9 +261,19 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   const rekeningSummaries = useMemo(
     () =>
       allRekeningSummaries.filter(
-        (s) => selectedTahun === 'all' || s.rekening.tahunAnggaran === selectedTahun
+        (s) =>
+          (selectedTahun === 'all' || s.rekening.tahunAnggaran === selectedTahun) &&
+          (selectedSubKegiatan === 'all' ||
+            matchesSubKegiatanFilter(
+              {
+                key: s.subKegiatanGroupKey,
+                label: s.subKegiatanLabel,
+                prefix: s.subKegiatanPrefix,
+              },
+              selectedSubKegiatan
+            ))
       ),
-    [allRekeningSummaries, selectedTahun]
+    [allRekeningSummaries, selectedTahun, selectedSubKegiatan]
   );
 
   const groupedRekeningSummaries = useMemo(
@@ -284,6 +310,8 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
         paketList,
         {
           searchQuery,
+          subKegiatan: selectedSubKegiatan,
+          subKegiatanList,
           kodeRekening: selectedKodeRekening,
           tahunAnggaran: selectedTahun,
           jenisPelaksanaan: selectedJenis,
@@ -297,7 +325,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     [
       paketList,
       rekeningList,
+      subKegiatanList,
       searchQuery,
+      selectedSubKegiatan,
       selectedKodeRekening,
       selectedTahun,
       selectedJenis,
@@ -375,6 +405,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
               type="button"
               onClick={() =>
                 onOpenPrint({
+                  subKegiatan: selectedSubKegiatan,
                   kodeRekening: selectedKodeRekening,
                   tahunAnggaran: selectedTahun,
                   jenisPelaksanaan: selectedJenis,
@@ -804,6 +835,38 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
             />
           </div>
 
+          {subKegiatanFilterOptions.length > 0 && (
+            <select
+              aria-label="Filter sub kegiatan"
+              data-testid="filter-pekerjaan-subkegiatan"
+              value={selectedSubKegiatan}
+              onChange={(e) => {
+                const nextSub = e.target.value;
+                setSelectedSubKegiatan(nextSub);
+                if (nextSub !== 'all' && selectedKodeRekening !== 'all') {
+                  const stillValid = getAvailableKodeRekeningOptions(
+                    paketList,
+                    rekeningList,
+                    selectedTahun,
+                    nextSub,
+                    subKegiatanList
+                  ).some((o) => o.key === selectedKodeRekening);
+                  if (!stillValid) {
+                    setSelectedKodeRekening('all');
+                  }
+                }
+              }}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800 max-w-[260px] focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              <option value="all">Semua Sub Kegiatan</option>
+              {subKegiatanFilterOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label} ({opt.paketCount} keg)
+                </option>
+              ))}
+            </select>
+          )}
+
           {rekeningFilterOptions.length > 0 && (
             <select
               aria-label="Filter kode rekening"
@@ -951,6 +1014,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
             type="button"
             onClick={() => {
               setSearchQuery('');
+              setSelectedSubKegiatan('all');
               setSelectedKodeRekening('all');
               setSelectedTahun('all');
               setSelectedJenis('all');
