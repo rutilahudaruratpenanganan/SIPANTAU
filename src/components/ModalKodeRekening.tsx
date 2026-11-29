@@ -87,7 +87,6 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   const [jumlahPaxText, setJumlahPaxText] = useState('');
   const [hargaPerPax, setHargaPerPax] = useState<number | undefined>(undefined);
   const [hargaPerPaxText, setHargaPerPaxText] = useState('');
-  const [catatan, setCatatan] = useState('');
   const [filterTahun, setFilterTahun] = useState<number | 'all'>('all');
 
   const [showRolloverPanel, setShowRolloverPanel] = useState(false);
@@ -171,7 +170,6 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     setJumlahPaxText('');
     setHargaPerPax(undefined);
     setHargaPerPaxText('');
-    setCatatan('');
     setErrorMessage('');
   };
 
@@ -594,7 +592,6 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     setHargaPerPaxText(
       typeof rek.hargaPerPax === 'number' ? rek.hargaPerPax.toLocaleString('id-ID') : ''
     );
-    setCatatan(rek.catatan || '');
     setErrorMessage('');
     setConfirmDeleteId(null);
   };
@@ -662,7 +659,6 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
           jumlahPax: derivedTotalPax,
           hargaPerPax: effectiveIsMamin ? hargaPerPax : undefined,
           maminRincian: preparedRincian,
-          catatan: catatan.trim() || undefined,
         },
         editingId || undefined
       );
@@ -809,7 +805,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                   htmlFor="rekening-uraian-input"
                   className="block font-semibold text-slate-700 mb-1"
                 >
-                  Uraian / Nama Rekening <span className="text-rose-600">*</span>
+                  Uraian Belanja <span className="text-rose-600">*</span>
                 </label>
                 <input
                   id="rekening-uraian-input"
@@ -1239,8 +1235,8 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="w-full sm:max-w-md">
                 <label
                   htmlFor="rekening-pagu-input"
                   className="block font-semibold text-slate-700 mb-1"
@@ -1267,40 +1263,22 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                 </p>
               </div>
 
-              <div className="sm:col-span-7">
-                <label
-                  htmlFor="rekening-catatan-input"
-                  className="block font-semibold text-slate-700 mb-1"
+              <div className="flex items-center justify-end gap-2 sm:pb-5 shrink-0">
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold shadow-xs transition-colors"
                 >
-                  Catatan / Keterangan DPA (Opsional)
-                </label>
-                <input
-                  id="rekening-catatan-input"
-                  type="text"
-                  maxLength={1000}
-                  value={catatan}
-                  onChange={(e) => setCatatan(e.target.value)}
-                  placeholder="Contoh: DPA Sub Kegiatan Penyelenggaraan Perumahan TA 2026"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
+                  {editingId ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                  <span>
+                    {isSaving
+                      ? 'Menyimpan...'
+                      : editingId
+                      ? 'Simpan Perubahan Rekening'
+                      : 'Simpan Kode Rekening'}
+                  </span>
+                </button>
               </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold shadow-xs transition-colors"
-              >
-                {editingId ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                <span>
-                  {isSaving
-                    ? 'Menyimpan...'
-                    : editingId
-                    ? 'Simpan Perubahan Rekening'
-                    : 'Simpan Kode Rekening'}
-                </span>
-              </button>
             </div>
           </form>
 
@@ -1409,7 +1387,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                             <th className="py-2 px-2.5 w-8 text-center">Pilih</th>
-                            <th className="py-2 px-2.5">Kode Rekening &amp; Uraian</th>
+                            <th className="py-2 px-2.5">Kode Rekening &amp; Uraian Belanja</th>
                             <th className="py-2 px-2.5 text-right">Pagu TA {rolloverSourceYear}</th>
                             <th className="py-2 px-2.5 text-right w-56">
                               Pagu &amp; Kuota TA {rolloverTargetYearText}
@@ -1704,7 +1682,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                        <th className="py-2.5 px-3">Kode Rekening &amp; Uraian</th>
+                        <th className="py-2.5 px-3">Kode Rekening &amp; Uraian Belanja</th>
                         <th className="py-2.5 px-2 text-center">TA</th>
                         <th className="py-2.5 px-2 text-right">Pagu &amp; Kuota (1x)</th>
                         <th className="py-2.5 px-2 text-center">Pemakaian</th>
@@ -1802,11 +1780,6 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                     SHS: {formatRupiah(item.hargaPerPax)}/pax
                                   </div>
                                 )}
-                              {rekening.catatan && (
-                                <div className="text-[10px] text-slate-500 mt-0.5">
-                                  {rekening.catatan}
-                                </div>
-                              )}
                             </td>
                             <td className="py-2.5 px-2 text-center font-semibold text-slate-700 tabular-nums">
                               {rekening.tahunAnggaran}

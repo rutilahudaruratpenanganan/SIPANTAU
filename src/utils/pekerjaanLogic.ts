@@ -855,10 +855,10 @@ export function validateRekeningAnggaranInput(
     return 'Kode Rekening hanya boleh berisi angka, huruf, titik, garis miring, atau tanda hubung.';
   }
   if (!(input.uraian || '').trim()) {
-    return 'Uraian / Nama Rekening Belanja wajib diisi.';
+    return 'Uraian Belanja wajib diisi.';
   }
   if (input.uraian.trim().length > 300) {
-    return 'Uraian Rekening maksimal 300 karakter.';
+    return 'Uraian Belanja maksimal 300 karakter.';
   }
   if ((input.subKegiatan || '').trim().length > 300) {
     return 'Nama Sub Kegiatan maksimal 300 karakter.';
