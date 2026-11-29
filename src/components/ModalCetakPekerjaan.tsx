@@ -1465,7 +1465,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                       Harga Satuan (SHS)
                                     </th>
                                     <th className="border border-slate-300 px-2 py-1 text-right">
-                                      Realisasi (At Cost)
+                                      Realisasi / Satuan (At Cost)
                                     </th>
                                   </tr>
                                 </thead>
@@ -1491,14 +1491,32 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                           {ri.satuan}
                                         </td>
                                         <td className="border border-slate-300 px-2 py-1 text-right">
-                                          {typeof ri.hargaSatuan === 'number'
-                                            ? formatRupiah(ri.hargaSatuan)
-                                            : '-'}
+                                          {typeof ri.hargaSatuan === 'number' ? (
+                                            <div>
+                                              <div>{formatRupiah(ri.hargaSatuan)}</div>
+                                              {ri.volume > 0 && (
+                                                <div className="text-[9px] text-slate-500">
+                                                  Est: {formatRupiah(Math.round(ri.volume * ri.hargaSatuan))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            '-'
+                                          )}
                                         </td>
                                         <td className="border border-slate-300 px-2 py-1 text-right font-semibold text-emerald-800">
-                                          {typeof ri.hargaRealisasi === 'number'
-                                            ? formatRupiah(ri.hargaRealisasi)
-                                            : '-'}
+                                          {typeof ri.hargaRealisasi === 'number' ? (
+                                            <div>
+                                              <div>{formatRupiah(ri.hargaRealisasi)}</div>
+                                              {ri.volume > 0 && (
+                                                <div className="text-[9px] font-medium text-emerald-700">
+                                                  Sub: {formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            '-'
+                                          )}
                                         </td>
                                       </tr>
                                     ))}

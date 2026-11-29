@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   BriefcaseBusiness,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   FileSpreadsheet,
   Landmark,
@@ -202,8 +204,16 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   const [selectedPencairan, setSelectedPencairan] = useState<StatusPencairan | 'all'>('all');
   const [selectedStatus, setSelectedStatus] = useState<PaketOverallStatus | 'all'>('all');
   const [showRekeningStrip, setShowRekeningStrip] = useState(true);
+  const [collapsedSubKegiatans, setCollapsedSubKegiatans] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+
+  const toggleSubKegiatanGroup = (groupKey: string) => {
+    setCollapsedSubKegiatans((prev) => ({
+      ...prev,
+      [groupKey]: !prev[groupKey],
+    }));
+  };
 
   const availableYears = useMemo(
     () => getAvailableTahunAnggaran(paketList, rekeningList),
@@ -481,6 +491,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                     : SUBKEGIATAN_COLOR_THEMES[
                         group.colorIndex % SUBKEGIATAN_COLOR_THEMES.length
                       ];
+                const isGroupCollapsed = Boolean(collapsedSubKegiatans[group.groupKey]);
                 return (
                   <div
                     key={group.groupKey}
@@ -489,7 +500,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                   >
                     {/* Header Kelompok Sub Kegiatan */}
                     <div
-                      className={`px-3 py-2 border-b ${theme.headerBorder} ${theme.headerBg} flex flex-wrap items-center justify-between gap-2`}
+                      className={`px-3 py-2 ${isGroupCollapsed ? '' : `border-b ${theme.headerBorder}`} ${theme.headerBg} flex flex-wrap items-center justify-between gap-2`}
                     >
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <span
@@ -511,7 +522,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                         </span>
                       </div>
                       <div
-                        className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-semibold tabular-nums ${theme.metaText}`}
+                        className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-semibold tabular-nums ${theme.metaText}`}
                       >
                         <span>
                           Total Pagu:{' '}
@@ -528,11 +539,27 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                           Sisa: {group.totalSisaPagu < 0 ? '-' : ''}
                           {formatRupiah(Math.abs(group.totalSisaPagu))}
                         </span>
+                        <button
+                          type="button"
+                          data-testid={`toggle-subkegiatan-${groupIdx}`}
+                          aria-expanded={!isGroupCollapsed}
+                          aria-label={`${isGroupCollapsed ? 'Tampilkan' : 'Sembunyikan'} rekap ${group.subKegiatan}`}
+                          onClick={() => toggleSubKegiatanGroup(group.groupKey)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${theme.prefixBadge} hover:opacity-85`}
+                        >
+                          <span>{isGroupCollapsed ? 'Tampilkan' : 'Sembunyikan'}</span>
+                          {isGroupCollapsed ? (
+                            <ChevronDown className="w-3 h-3" />
+                          ) : (
+                            <ChevronUp className="w-3 h-3" />
+                          )}
+                        </button>
                       </div>
                     </div>
 
                     {/* Grid Kartu Kode Rekening dalam Sub Kegiatan */}
-                    <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                    {!isGroupCollapsed && (
+                      <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                       {group.items.map((item) => {
                         const normKey = normalizeKodeRekening(item.rekening.kodeRekening);
                         const isSelected =
@@ -681,7 +708,8 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                           </button>
                         );
                       })}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -960,7 +988,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                                               ? ` × ${formatRupiah(ri.hargaSatuan)}`
                                               : ''}
                                             {typeof ri.hargaRealisasi === 'number'
-                                              ? ` · Real: ${formatRupiah(ri.hargaRealisasi)}`
+                                              ? ` · Real: ${formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))} (@ ${formatRupiah(ri.hargaRealisasi)})`
                                               : ''}
                                           </div>
                                         ))}
@@ -1389,7 +1417,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                                           ? ` × ${formatRupiah(ri.hargaSatuan)}`
                                           : ''}
                                         {typeof ri.hargaRealisasi === 'number'
-                                          ? ` · Real: ${formatRupiah(ri.hargaRealisasi)}`
+                                          ? ` · Real: ${formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))} (@ ${formatRupiah(ri.hargaRealisasi)})`
                                           : ''}
                                       </div>
                                     ))}

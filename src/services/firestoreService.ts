@@ -2170,7 +2170,11 @@ function sanitizePaketMaminFields(input: PaketPekerjaanMutationPayload): {
     (mi) => typeof mi.hargaRealisasi === 'number'
   );
   const sumItemRealisasi = cleanPemakaian.reduce(
-    (s, mi) => s + (typeof mi.hargaRealisasi === 'number' ? mi.hargaRealisasi : 0),
+    (s, mi) =>
+      s +
+      (typeof mi.hargaRealisasi === 'number' && mi.volume > 0
+        ? Math.round(mi.volume * mi.hargaRealisasi)
+        : 0),
     0
   );
   const hargaRealisasi =

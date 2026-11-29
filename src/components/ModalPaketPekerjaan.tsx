@@ -1013,7 +1013,14 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         volume: jumlahPax ?? 0,
         satuan: 'Pax',
         ...(hargaPerPax !== undefined ? { hargaSatuan: hargaPerPax } : {}),
-        ...(hargaRealisasi !== undefined ? { hargaRealisasi } : {}),
+        ...(hargaRealisasi !== undefined
+          ? {
+              hargaRealisasi:
+                jumlahPax && jumlahPax > 0
+                  ? Math.round(hargaRealisasi / jumlahPax)
+                  : hargaRealisasi,
+            }
+          : {}),
       },
     ]);
   };
@@ -2457,7 +2464,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                   Harga Satuan (SHS)
                                 </th>
                                 <th className="py-1.5 px-2 w-36 text-right">
-                                  Realisasi (At Cost)
+                                  Realisasi / Satuan (At Cost)
                                 </th>
                                 <th className="py-1.5 px-2 w-9 text-center">Hapus</th>
                               </tr>
@@ -2472,11 +2479,15 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                   row.volume > 0 && row.hargaSatuan !== undefined
                                     ? Math.round(row.volume * row.hargaSatuan)
                                     : undefined;
+                                const rowRealisasiTotal =
+                                  row.volume > 0 && row.hargaRealisasi !== undefined
+                                    ? Math.round(row.volume * row.hargaRealisasi)
+                                    : undefined;
                                 const rowOverShs =
-                                  rowEstimasi !== undefined &&
+                                  row.hargaSatuan !== undefined &&
                                   row.hargaRealisasi !== undefined &&
-                                  rowEstimasi > 0 &&
-                                  row.hargaRealisasi > rowEstimasi;
+                                  row.hargaSatuan > 0 &&
+                                  row.hargaRealisasi > row.hargaSatuan;
 
                                 return (
                                   <tr
@@ -2658,6 +2669,15 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                           }`}
                                         />
                                       </div>
+                                      {rowRealisasiTotal !== undefined && (
+                                        <div
+                                          className={`text-[10px] text-right tabular-nums font-medium ${
+                                            rowOverShs ? 'text-rose-700' : 'text-emerald-700'
+                                          }`}
+                                        >
+                                          Sub: {formatRupiah(rowRealisasiTotal)}
+                                        </div>
+                                      )}
                                       {rowOverShs && (
                                         <div className="text-[10px] text-right font-semibold text-rose-700">
                                           Melebihi SHS

@@ -1534,7 +1534,7 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
         volume: 50,
         satuan: 'Orang',
         hargaSatuan: 120000,
-        hargaRealisasi: 5800000,
+        hargaRealisasi: 116000, // 50 * 116.000 = 5.800.000
       },
       {
         id: 'pm-1b',
@@ -1544,7 +1544,7 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
         volume: 80,
         satuan: 'Dus',
         hargaSatuan: 45000,
-        hargaRealisasi: 3400000,
+        hargaRealisasi: 42500, // 80 * 42.500 = 3.400.000
       },
       {
         id: 'pm-1c',
@@ -1554,7 +1554,7 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
         volume: 100,
         satuan: 'Dus',
         hargaSatuan: 20000,
-        hargaRealisasi: 1700000,
+        hargaRealisasi: 17000, // 100 * 17.000 = 1.700.000
       },
     ]),
     tanggalMulai: '2026-03-01',
@@ -1580,7 +1580,7 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
         volume: 60,
         satuan: 'Dus',
         hargaSatuan: 45000,
-        hargaRealisasi: 2850000, // Exceeds 60*45000 = 2.700.000 SHS!
+        hargaRealisasi: 47500, // Exceeds 45.000 SHS! 60 * 47.500 = 2.850.000
       },
       {
         id: 'pm-2b',
@@ -1590,7 +1590,7 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
         volume: 120,
         satuan: 'Dus',
         hargaSatuan: 20000,
-        hargaRealisasi: 2100000,
+        hargaRealisasi: 17500, // 120 * 17.500 = 2.100.000
       },
     ]),
   };

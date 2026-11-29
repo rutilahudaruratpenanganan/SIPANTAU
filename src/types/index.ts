@@ -230,7 +230,7 @@ export interface PaketMaminPemakaianItem {
   volume: number;
   satuan: string;
   hargaSatuan?: number;
-  hargaRealisasi?: number;
+  hargaRealisasi?: number; // Harga satuan realisasi (At Cost) per satuan; subtotal item = volume * hargaRealisasi
 }
 
 export interface RekeningAnggaran {

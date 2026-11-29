@@ -325,11 +325,11 @@ export function summarizeMakananMinuman(
   for (const item of activeRincian) {
     if (typeof item.hargaRealisasi === 'number' && Number.isFinite(item.hargaRealisasi)) {
       hasItemRealisasi = true;
-      itemRealisasiSum += item.hargaRealisasi;
+      itemRealisasiSum += Math.round(item.volume * item.hargaRealisasi);
       if (
         typeof item.hargaSatuan === 'number' &&
         item.hargaSatuan > 0 &&
-        item.hargaRealisasi > Math.round(item.volume * item.hargaSatuan)
+        item.hargaRealisasi > item.hargaSatuan
       ) {
         hasExceedingItemShs = true;
       }
@@ -1211,9 +1211,13 @@ export function summarizeRekeningAnggaran(
           let hasItemRealisasi = false;
           for (const mi of pktMaminItems) {
             pktVol += mi.volume;
-            if (typeof mi.hargaRealisasi === 'number') {
+            const itemRealisasiSub =
+              typeof mi.hargaRealisasi === 'number'
+                ? Math.round(mi.volume * mi.hargaRealisasi)
+                : undefined;
+            if (itemRealisasiSub !== undefined) {
               hasItemRealisasi = true;
-              pktRealisasiFromItems += mi.hargaRealisasi;
+              pktRealisasiFromItems += itemRealisasiSub;
             }
             const matchedMaster = maminRincian.find((mr) =>
               matchPaketItemToRekeningItem(mr, mi)
@@ -1221,8 +1225,8 @@ export function summarizeRekeningAnggaran(
             if (matchedMaster) {
               const bucket = itemAccum.get(matchedMaster.id)!;
               bucket.terpakai += mi.volume;
-              if (typeof mi.hargaRealisasi === 'number') {
-                bucket.realisasiTotal += mi.hargaRealisasi;
+              if (itemRealisasiSub !== undefined) {
+                bucket.realisasiTotal += itemRealisasiSub;
               }
             } else if (maminRincian.length > 0) {
               unmatchedPaxTerpakai += mi.volume;
@@ -2416,7 +2420,8 @@ export function buildPekerjaanCsvContent(
               if (mi.spesifikasi) parts.push(`Spek: ${mi.spesifikasi}`);
               if (mi.hargaSatuan !== undefined) parts.push(`SHS ${formatRupiah(mi.hargaSatuan)}`);
               if (mi.hargaRealisasi !== undefined) {
-                parts.push(`Realisasi ${formatRupiah(mi.hargaRealisasi)}`);
+                const subReal = Math.round(mi.volume * mi.hargaRealisasi);
+                parts.push(`Realisasi ${formatRupiah(subReal)} (@ ${formatRupiah(mi.hargaRealisasi)})`);
               }
               const meta = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
               return `${mi.uraian}: ${mi.volume} ${mi.satuan}${meta}`;
