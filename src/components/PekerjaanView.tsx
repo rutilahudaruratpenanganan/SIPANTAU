@@ -509,7 +509,10 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border border-slate-200 bg-white">
+        <div
+          data-testid="kpi-pekerjaan-selesai"
+          className="p-4 rounded-xl border border-slate-200 bg-white"
+        >
           <div className="flex items-center justify-between text-emerald-600 mb-1.5">
             <span className="text-xs font-medium">Pekerjaan Selesai</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -518,8 +521,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
             {stats.selesai}
           </div>
           <div className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-            Realisasi: {formatRupiah(stats.anggaranSelesai)}
-            {stats.kontrakSelesai > 0 ? ` · Kontrak ${formatRupiah(stats.kontrakSelesai)}` : ''}
+            {stats.kontrakSelesai > 0
+              ? `Kontrak: ${formatRupiah(stats.kontrakSelesai)} · Sudah Cair: ${formatRupiah(stats.realisasiSelesai)}`
+              : `Sudah Cair: ${formatRupiah(stats.realisasiSelesai)}`}
           </div>
         </div>
       </div>

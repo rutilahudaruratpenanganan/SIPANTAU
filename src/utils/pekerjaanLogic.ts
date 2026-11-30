@@ -2630,6 +2630,7 @@ export interface PekerjaanDashboardStats {
   sisaPaguTotal: number;
   anggaranSelesai: number;
   kontrakSelesai: number;
+  realisasiSelesai: number;
   sudahCairCount: number;
   belumCairCount: number;
   belumMulai: number;
@@ -2660,6 +2661,7 @@ export function calculatePekerjaanStats(
     sisaPaguTotal: 0,
     anggaranSelesai: 0,
     kontrakSelesai: 0,
+    realisasiSelesai: 0,
     sudahCairCount: 0,
     belumCairCount: 0,
     belumMulai: 0,
@@ -2717,6 +2719,7 @@ export function calculatePekerjaanStats(
     if (progress.overallStatus === 'selesai') {
       stats.selesai += 1;
       stats.kontrakSelesai += kontrakVal;
+      stats.realisasiSelesai += terminSum.totalNilaiCair;
       if (!seenCompletedPaguKeys.has(paguInfo.dedupeKey)) {
         seenCompletedPaguKeys.add(paguInfo.dedupeKey);
         stats.anggaranSelesai += val;
@@ -2781,7 +2784,7 @@ export function summarizePaketByTahunAnggaran(
       });
       const persentaseRealisasiAnggaran =
         st.totalAnggaran > 0
-          ? Math.round((st.anggaranSelesai / st.totalAnggaran) * 100)
+          ? Math.round((st.totalNilaiKontrak / st.totalAnggaran) * 100)
           : 0;
       return {
         tahunAnggaran,

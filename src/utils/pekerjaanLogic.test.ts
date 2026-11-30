@@ -673,13 +673,15 @@ test('filterPaketPekerjaan, termin summaries, calculatePekerjaanStats, Tahun Ang
   assert.equal(summaries[0].tahunAnggaran, 2026);
   assert.equal(summaries[0].totalAnggaran, 155000000);
   assert.equal(summaries[1].tahunAnggaran, 2025);
-  assert.equal(summaries[1].persentaseRealisasiAnggaran, 100);
+  assert.equal(summaries[1].persentaseRealisasiAnggaran, 97);
 
   const stats = calculatePekerjaanStats(list, '2026-11-24');
   assert.equal(stats.totalPaket, 2);
   assert.equal(stats.totalAnggaran, 200000000);
   assert.equal(stats.totalNilaiKontrak, 191500000);
   assert.equal(stats.anggaranSelesai, 45000000);
+  assert.equal(stats.kontrakSelesai, 43500000);
+  assert.equal(stats.realisasiSelesai, 43500000);
   assert.equal(stats.selesai, 1);
   assert.equal(stats.terlambat, 1);
 
@@ -2250,6 +2252,116 @@ test('Filter per Sub Kegiatan: getAvailableSubKegiatanOptions, narrowing kode re
   assert.equal(rekOptsSub1.length, 1);
   assert.equal(rekOptsSub1[0].kodeRekening, rekList[0].kodeRekening);
 });
+
+test('calculatePekerjaanStats realisasiSelesai & Serapan (%) do not inflate using full shared Kode Rekening Pagu', () => {
+  const sharedRek: RekeningAnggaran = {
+    id: 'rek-shared',
+    tahunAnggaran: 2026,
+    kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+    uraian: 'Belanja Jasa Tenaga Ahli',
+    paguAnggaran: 800000000,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  };
+
+  const selesaiStages: PaketPekerjaan['tahapan'] = [
+    { id: '1', urutan: 1, nama: 'Persiapan & SPK', status: 'selesai' },
+    { id: '2', urutan: 2, nama: 'Laporan Akhir & BAST', status: 'selesai' },
+  ];
+  const runningStages: PaketPekerjaan['tahapan'] = [
+    { id: '1', urutan: 1, nama: 'Persiapan & SPK', status: 'sedang_berjalan' },
+    { id: '2', urutan: 2, nama: 'Laporan Akhir & BAST', status: 'belum_mulai' },
+  ];
+
+  const packets: PaketPekerjaan[] = [
+    {
+      id: 'k1',
+      rekeningId: 'rek-shared',
+      kodeRekening: sharedRek.kodeRekening,
+      namaRekening: sharedRek.uraian,
+      namaKegiatan: 'TA 1',
+      subKegiatan: 'Sub 1',
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 800000000,
+      nilaiKontrak: 50000000,
+      skemaPembayaran: 'Sekaligus',
+      statusPencairan: 'Sudah',
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: selesaiStages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+    {
+      id: 'k2',
+      rekeningId: 'rek-shared',
+      kodeRekening: sharedRek.kodeRekening,
+      namaRekening: sharedRek.uraian,
+      namaKegiatan: 'TA 2',
+      subKegiatan: 'Sub 1',
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 800000000,
+      nilaiKontrak: 30000000,
+      skemaPembayaran: 'Sekaligus',
+      statusPencairan: 'Belum',
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-04-01',
+      tahapan: selesaiStages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+    {
+      id: 'k3',
+      rekeningId: 'rek-shared',
+      kodeRekening: sharedRek.kodeRekening,
+      namaRekening: sharedRek.uraian,
+      namaKegiatan: 'TA 3',
+      subKegiatan: 'Sub 1',
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 800000000,
+      nilaiKontrak: 100000000,
+      skemaPembayaran: 'Termin',
+      terminPencairan: [
+        { id: 't1', urutan: 1, nama: 'Termin 1', persentase: 50, nilaiRupiah: 50000000, status: 'Sudah' },
+        { id: 't2', urutan: 2, nama: 'Termin 2', persentase: 50, nilaiRupiah: 50000000, status: 'Belum' },
+      ],
+      statusPencairan: 'Belum',
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-05-01',
+      tahapan: runningStages,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+  ];
+
+  const stats = calculatePekerjaanStats(packets, '2026-03-01', [sharedRek], {
+    includeAllMasterRekening: true,
+  });
+  assert.equal(stats.totalAnggaran, 800000000);
+  assert.equal(stats.totalNilaiKontrak, 180000000);
+  assert.equal(stats.totalNilaiSudahCair, 100000000);
+  assert.equal(stats.selesai, 2);
+  assert.equal(stats.kontrakSelesai, 80000000);
+  assert.equal(stats.realisasiSelesai, 50000000);
+  assert.ok(stats.realisasiSelesai <= stats.kontrakSelesai);
+
+  const tahunSum = summarizePaketByTahunAnggaran(packets, '2026-03-01', [sharedRek]);
+  assert.equal(tahunSum.length, 1);
+  // Serapan (%) = totalNilaiKontrak (180jt) / totalAnggaran (800jt) = 23%, NOT 100% from shared rekening pagu
+  assert.equal(tahunSum[0].persentaseRealisasiAnggaran, 23);
+});
+
 
 
 
