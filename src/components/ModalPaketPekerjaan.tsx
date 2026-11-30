@@ -62,6 +62,7 @@ import {
   getPaketDurasiHariKerja,
   getPaketTahunAnggaran,
   getTodayLocalIso,
+  groupRekeningSummariesBySubKegiatan,
   isKodeRekeningMakananMinuman,
   isRekeningMakananMinuman,
   isTextMakananMinuman,
@@ -454,6 +455,20 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     }
     return map;
   }, [effectiveRekeningList, paketList, subKegiatanList]);
+
+  const groupedRekeningForActiveTa = useMemo(() => {
+    const summaries = rekeningForActiveTa
+      .map((rek) => rekeningSummariesMap.get(rek.id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+    return groupRekeningSummariesBySubKegiatan(summaries);
+  }, [rekeningForActiveTa, rekeningSummariesMap]);
+
+  const groupedCopySourceRekening = useMemo(() => {
+    const summaries = copySourceRekeningOptions
+      .map((rek) => rekeningSummariesMap.get(rek.id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+    return groupRekeningSummariesBySubKegiatan(summaries);
+  }, [copySourceRekeningOptions, rekeningSummariesMap]);
 
   const subKegiatanSuggestions = useMemo(() => {
     const seen = new Map<string, string>();
@@ -1556,6 +1571,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                   </label>
                   <select
                     id="paket-kode-rekening"
+                    data-testid="select-paket-kode-rekening"
                     value={selectedRekeningId}
                     onChange={(e) => handleSelectRekening(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -1565,22 +1581,28 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         ? `-- Pilih Kode Rekening TA ${activeTahunFilter ?? tahunAnggaranText} (${rekeningForActiveTa.length} tersedia) --`
                         : `-- Belum ada Kode Rekening untuk TA ${activeTahunFilter ?? tahunAnggaranText} --`}
                     </option>
-                    {rekeningForActiveTa.map((rek) => {
-                      const sum = rekeningSummariesMap.get(rek.id);
-                      const sisaLabel = sum
-                        ? `Sisa ${sum.isOverBudget ? '-' : ''}${formatRupiah(Math.abs(sum.sisaPagu))}`
-                        : '';
-                      const paxLabel =
-                        sum?.kuotaPax !== undefined
-                          ? ` · Sisa ${(sum.sisaPax ?? sum.kuotaPax).toLocaleString('id-ID')}/${sum.kuotaPax.toLocaleString('id-ID')} pax`
-                          : '';
+                    {groupedRekeningForActiveTa.map((group) => {
+                      const groupLabel = group.subKegiatanPrefix
+                        ? `${group.subKegiatanPrefix} — ${group.subKegiatan} (${group.items.length} rek · Pagu ${formatRupiah(group.totalPagu)})`
+                        : `${group.subKegiatan} (${group.items.length} rek · Pagu ${formatRupiah(group.totalPagu)})`;
                       return (
-                        <option key={rek.id} value={rek.id}>
-                          {rek.kodeRekening} — {rek.uraian} (TA {rek.tahunAnggaran} · Pagu{' '}
-                          {formatRupiah(rek.paguAnggaran)}
-                          {paxLabel}
-                          {sum ? ` · ${sum.jumlahPaket} keg · ${sisaLabel}` : ''})
-                        </option>
+                        <optgroup key={group.groupKey} label={groupLabel}>
+                          {group.items.map((sum) => {
+                            const rek = sum.rekening;
+                            const sisaLabel = `Sisa ${sum.isOverBudget ? '-' : ''}${formatRupiah(Math.abs(sum.sisaPagu))}`;
+                            const paxLabel =
+                              sum.kuotaPax !== undefined
+                                ? ` · Sisa ${(sum.sisaPax ?? sum.kuotaPax).toLocaleString('id-ID')}/${sum.kuotaPax.toLocaleString('id-ID')} pax`
+                                : '';
+                            return (
+                              <option key={rek.id} value={rek.id}>
+                                {rek.kodeRekening} — {rek.uraian} (TA {rek.tahunAnggaran} · Pagu{' '}
+                                {formatRupiah(rek.paguAnggaran)}
+                                {paxLabel} · {sum.jumlahPaket} keg · {sisaLabel})
+                              </option>
+                            );
+                          })}
+                        </optgroup>
                       );
                     })}
                   </select>
@@ -1808,10 +1830,22 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         <option value="">
                           Salin kode &amp; uraian dari TA lain (Opsional)...
                         </option>
-                        {copySourceRekeningOptions.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            [TA {opt.tahunAnggaran}] {opt.kodeRekening} — {opt.uraian}
-                          </option>
+                        {groupedCopySourceRekening.map((group) => (
+                          <optgroup
+                            key={group.groupKey}
+                            label={
+                              group.subKegiatanPrefix
+                                ? `${group.subKegiatanPrefix} — ${group.subKegiatan}`
+                                : group.subKegiatan
+                            }
+                          >
+                            {group.items.map((sum) => (
+                              <option key={sum.rekening.id} value={sum.rekening.id}>
+                                [TA {sum.rekening.tahunAnggaran}] {sum.rekening.kodeRekening} —{' '}
+                                {sum.rekening.uraian}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                     )}

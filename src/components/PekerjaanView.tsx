@@ -41,6 +41,7 @@ import {
   formatTanggalDdMmYyyy,
   formatTanggalDisplay,
   getAvailableKodeRekeningOptions,
+  getAvailablePicNames,
   getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
   getPaketTahunAnggaran,
@@ -186,6 +187,7 @@ interface PekerjaanViewProps {
     skemaPembayaran?: SkemaPembayaran | 'all';
     statusPencairan: StatusPencairan | 'all';
     status: PaketOverallStatus | 'all';
+    picNama?: string | 'all';
     searchQuery: string;
   }) => void;
   onDeletePaket: (paketId: string) => Promise<void>;
@@ -213,6 +215,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   const [selectedJenis, setSelectedJenis] = useState<JenisPelaksanaan | 'all'>('all');
   const [selectedSkemaPembayaran, setSelectedSkemaPembayaran] = useState<SkemaPembayaran | 'all'>('all');
   const [selectedPencairan, setSelectedPencairan] = useState<StatusPencairan | 'all'>('all');
+  const [selectedPic, setSelectedPic] = useState<string | 'all'>('all');
   const [selectedStatus, setSelectedStatus] = useState<PaketOverallStatus | 'all'>('all');
   const [showRekeningStrip, setShowRekeningStrip] = useState(true);
   const [collapsedSubKegiatans, setCollapsedSubKegiatans] = useState<Record<string, boolean>>({});
@@ -230,6 +233,8 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     () => getAvailableTahunAnggaran(paketList, rekeningList),
     [paketList, rekeningList]
   );
+
+  const availablePics = useMemo(() => getAvailablePicNames(paketList), [paketList]);
 
   const subKegiatanFilterOptions = useMemo(
     () => getAvailableSubKegiatanOptions(paketList, rekeningList, subKegiatanList, selectedTahun),
@@ -317,6 +322,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
           jenisPelaksanaan: selectedJenis,
           skemaPembayaran: selectedSkemaPembayaran,
           statusPencairan: selectedPencairan,
+          picNama: selectedPic,
           status: selectedStatus,
         },
         todayIso,
@@ -333,6 +339,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
       selectedJenis,
       selectedSkemaPembayaran,
       selectedPencairan,
+      selectedPic,
       selectedStatus,
       todayIso,
     ]
@@ -411,6 +418,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                   jenisPelaksanaan: selectedJenis,
                   skemaPembayaran: selectedSkemaPembayaran,
                   statusPencairan: selectedPencairan,
+                  picNama: selectedPic,
                   status: selectedStatus,
                   searchQuery,
                 })
@@ -952,6 +960,21 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Filter PIC"
+            data-testid="filter-pekerjaan-pic"
+            value={selectedPic}
+            onChange={(e) => setSelectedPic(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            <option value="all">Semua PIC</option>
+            {availablePics.map((pic) => (
+              <option key={pic} value={pic}>
+                PIC: {pic}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Status Segmented Filter */}
@@ -1020,6 +1043,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
               setSelectedJenis('all');
               setSelectedSkemaPembayaran('all');
               setSelectedPencairan('all');
+              setSelectedPic('all');
               setSelectedStatus('all');
             }}
             className="text-xs font-semibold text-blue-600 hover:text-blue-800 underline"

@@ -1886,6 +1886,7 @@ export default function App() {
                 jenisPelaksanaan: opts.jenisPelaksanaan,
                 skemaPembayaran: opts.skemaPembayaran,
                 statusPencairan: opts.statusPencairan,
+                picNama: opts.picNama,
                 status: opts.status,
                 searchQuery: opts.searchQuery,
               });
