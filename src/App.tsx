@@ -4,7 +4,12 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Navbar, NavTab } from './components/Navbar';
+import {
+  Navbar,
+  NavTab,
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
+  TopUtilityBar,
+} from './components/Navbar';
 import { DashboardStatsCards } from './components/DashboardStatsCards';
 import { DashboardAgendaTicker } from './components/DashboardAgendaTicker';
 import { SuratTable } from './components/SuratTable';
@@ -248,8 +253,25 @@ export default function App() {
   const [includeCarryOverSurat, setIncludeCarryOverSurat] = useState<boolean>(false);
   const [archiveEditUnlocked, setArchiveEditUnlocked] = useState<boolean>(false);
 
-  // Active navigation tab
+  // Active navigation tab & collapsible left sidebar state
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
+
+  const handleToggleSidebarCollapsed = useCallback((collapsed: boolean) => {
+    setIsSidebarCollapsed(collapsed);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(collapsed));
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, []);
 
   // Resolve inline data URL or multi-chunk Firestore PDF payload for backup export
   const resolvePdfDataUrlForBackup = async (
@@ -1631,7 +1653,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-slate-100 flex flex-col lg:flex-row font-sans print:block">
       
       {/* Toast Notification */}
       {toastMessage && (
@@ -1667,30 +1689,47 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Navbar with Branding, Fiscal Year Switcher, Notification Bell & Authenticated Account Menu */}
+      {/* Collapsible Left Sidebar Navbar (< to hide) */}
       <Navbar
         currentRole={currentRole}
         currentAccount={loggedInAccount}
         activeTab={activeTab}
         onChangeTab={setActiveTab}
-        activeTahun={activeTahunAnggaran}
-        tahunOptions={selectableTahunOptions}
-        currentCalendarYear={currentCalendarYear}
-        onChangeTahun={(yr) => handleChangeTahunAnggaran(yr)}
+        isCollapsed={isSidebarCollapsed}
+        onCollapse={() => handleToggleSidebarCollapsed(true)}
+        isMobileOpen={isMobileNavOpen}
+        onCloseMobile={() => setIsMobileNavOpen(false)}
         onLogout={() => handleLogout('manual')}
-        notifications={accountNotifications}
-        unreadNotificationsCount={unreadNotificationsCount}
-        suratList={suratList}
-        onClickNotification={handleClickNotification}
-        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       />
 
-      {/* Main Container */}
-      <main
-        className={`flex-1 w-full max-w-[2000px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-6 space-y-6 print:p-0 print:space-y-0 ${
+      {/* Right Workspace Column (Top Utility Bar with ">" restore button + Main Viewport) */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col ${
           isModalLembarDisposisiOpen || isModalCetakPekerjaanOpen ? 'print:hidden' : ''
         }`}
       >
+        <TopUtilityBar
+          currentRole={currentRole}
+          currentAccount={loggedInAccount}
+          activeTab={activeTab}
+          onChangeTab={setActiveTab}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onExpandSidebar={() => handleToggleSidebarCollapsed(false)}
+          onOpenMobileSidebar={() => setIsMobileNavOpen(true)}
+          activeTahun={activeTahunAnggaran}
+          tahunOptions={selectableTahunOptions}
+          currentCalendarYear={currentCalendarYear}
+          onChangeTahun={(yr) => handleChangeTahunAnggaran(yr)}
+          onLogout={() => handleLogout('manual')}
+          notifications={accountNotifications}
+          unreadNotificationsCount={unreadNotificationsCount}
+          suratList={suratList}
+          onClickNotification={handleClickNotification}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        />
+
+        {/* Main Container */}
+        <main className="flex-1 w-full max-w-[1850px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 print:p-0 print:space-y-0">
         
         {/* Role & Access Info Bar */}
         <div className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs print:hidden">
@@ -2236,6 +2275,7 @@ export default function App() {
         )}
 
       </main>
+      </div>
 
       {/* ALL MODALS */}
 

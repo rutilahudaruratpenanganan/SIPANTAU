@@ -20,6 +20,7 @@ interface NotificationBellProps {
   suratList: SuratMasuk[];
   onClickNotification: (notif: NotifikasiDisposisi) => void;
   onMarkAllRead: () => void;
+  tone?: 'dark' | 'light';
 }
 
 const SIFAT_BADGE_MAP: Record<SuratMasuk['sifat'], string> = {
@@ -44,6 +45,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   suratList,
   onClickNotification,
   onMarkAllRead,
+  tone = 'dark',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
@@ -71,6 +73,19 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       ? `Notifikasi Disposisi (${unreadCount} belum dibaca)`
       : 'Notifikasi Disposisi';
 
+  const buttonToneClasses =
+    tone === 'light'
+      ? isOpen
+        ? 'bg-slate-900 border-slate-900 text-white'
+        : unreadCount > 0
+        ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-700'
+        : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-900'
+      : isOpen
+      ? 'bg-slate-700 border-slate-500 text-white'
+      : unreadCount > 0
+      ? 'bg-slate-800 hover:bg-slate-700/90 border-amber-500/40 text-amber-300'
+      : 'bg-slate-800 hover:bg-slate-700/80 border-slate-700 text-slate-300 hover:text-white';
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -81,19 +96,15 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         title={ariaLabel}
-        className={`relative z-50 flex items-center justify-center w-9 h-9 rounded-lg border transition-colors ${
-          isOpen
-            ? 'bg-slate-700 border-slate-500 text-white'
-            : unreadCount > 0
-            ? 'bg-slate-800 hover:bg-slate-700/90 border-amber-500/40 text-amber-300'
-            : 'bg-slate-800 hover:bg-slate-700/80 border-slate-700 text-slate-300 hover:text-white'
-        }`}
+        className={`relative z-50 flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-colors ${buttonToneClasses}`}
       >
         <Bell className={`w-4 h-4 ${unreadCount > 0 ? 'animate-[wiggle_1.5s_ease-in-out_1]' : ''}`} />
         {unreadCount > 0 && (
           <span
             data-testid="notification-unread-badge"
-            className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-slate-900 shadow-sm tabular-nums"
+            className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ${
+              tone === 'light' ? 'ring-white' : 'ring-slate-900'
+            } shadow-sm tabular-nums`}
           >
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
