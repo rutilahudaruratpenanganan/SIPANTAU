@@ -15,7 +15,6 @@ import {
   CalendarDays,
   BriefcaseBusiness,
   CalendarRange,
-  Inbox,
   Clock,
 } from 'lucide-react';
 import { LoginAccount, NotifikasiDisposisi, Role, SuratMasuk } from '../types';
@@ -332,11 +331,6 @@ interface TopUtilityBarProps {
   tahunOptions: number[];
   currentCalendarYear: number;
   onChangeTahun: (tahun: TahunAnggaranFilter) => void;
-  perluDisposisiCount: number;
-  sedangDiprosesCount: number;
-  todayAgendaCount: number;
-  onQuickFilterSurat: (mode: 'perlu_disposisi' | 'aktif') => void;
-  onQuickOpenAgenda: () => void;
   notifications: NotifikasiDisposisi[];
   unreadNotificationsCount: number;
   suratList: SuratMasuk[];
@@ -354,11 +348,6 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   tahunOptions,
   currentCalendarYear,
   onChangeTahun,
-  perluDisposisiCount,
-  sedangDiprosesCount,
-  todayAgendaCount,
-  onQuickFilterSurat,
-  onQuickOpenAgenda,
   notifications,
   unreadNotificationsCount,
   suratList,
@@ -456,50 +445,6 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
           >
             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>{liveDateTime}</span>
-          </div>
-
-          {/* Interactive Operational Quick-Jump Controls */}
-          <div
-            data-testid="topbar-quick-pulse"
-            className="hidden xl:flex items-center gap-1 bg-slate-100/90 p-0.5 rounded-lg border border-slate-200 text-[11px]"
-          >
-            <button
-              type="button"
-              onClick={() => onQuickFilterSurat('perlu_disposisi')}
-              title="Lihat surat yang menunggu disposisi"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap tabular-nums ${
-                perluDisposisiCount > 0
-                  ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200/80'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-              }`}
-            >
-              <Inbox
-                className={`w-3 h-3 shrink-0 ${
-                  perluDisposisiCount > 0 ? 'text-amber-600' : 'text-slate-400'
-                }`}
-              />
-              <span>{perluDisposisiCount} Perlu Disposisi</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onQuickFilterSurat('aktif')}
-              title="Lihat surat yang sedang diproses"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium text-slate-700 hover:text-slate-950 hover:bg-white transition-colors whitespace-nowrap tabular-nums"
-            >
-              <FileText className="w-3 h-3 text-blue-600 shrink-0" />
-              <span>{sedangDiprosesCount} Diproses</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onQuickOpenAgenda}
-              title="Buka kalender agenda hari ini"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium text-slate-700 hover:text-slate-950 hover:bg-white transition-colors whitespace-nowrap tabular-nums"
-            >
-              <CalendarDays className="w-3 h-3 text-cyan-600 shrink-0" />
-              <span>{todayAgendaCount} Agenda Hari Ini</span>
-            </button>
           </div>
 
           {/* Global Fiscal Year Switcher */}
