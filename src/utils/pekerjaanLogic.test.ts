@@ -1428,10 +1428,26 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
   const totals = computeRekeningMaminTotals(dpaItems);
   assert.equal(totals.itemCount, 3);
   assert.equal(totals.totalVolume, 1000);
-  assert.equal(totals.summaryLabel, '150 Orang · 850 Dus');
+  assert.equal(
+    totals.summaryLabel,
+    '150 Orang · 350 Dus (@ Rp\u00a045.000) · 500 Dus (@ Rp\u00a020.000)'
+  );
+  assert.equal(totals.bySatuan.length, 3);
   assert.equal(totals.hasPricedItem, true);
   // 150*120000 + 350*45000 + 500*20000 = 18.000.000 + 15.750.000 + 10.000.000 = 43.750.000
   assert.equal(totals.estimasiPagu, 43750000);
+
+  // Item dengan satuan sama (Dus) dan harga berbeda tidak boleh dijumlahkan, sedangkan harga sama boleh digabung
+  const samePriceDus = computeRekeningMaminTotals([
+    { uraian: 'Nasi Dus A', volume: 100, satuan: 'Dus', hargaSatuan: 45000 },
+    { uraian: 'Nasi Dus B', volume: 50, satuan: 'Dus', hargaSatuan: 45000 },
+    { uraian: 'SNACK', volume: 200, satuan: 'Dus', hargaSatuan: 21000 },
+  ]);
+  assert.equal(samePriceDus.bySatuan.length, 2);
+  assert.equal(
+    samePriceDus.summaryLabel,
+    '150 Dus (@ Rp\u00a045.000) · 200 Dus (@ Rp\u00a021.000)'
+  );
 
   // Validation rejects blank uraian / volume < 1 / blank satuan in Rekening rows
   assert.equal(
@@ -1605,7 +1621,10 @@ test('Multi-row DPA Makanan & Minuman (Full Day Golongan F / Nasi Dus / SNACK): 
   const sumKeg1 = summarizeMakananMinuman(keg1);
   assert.equal(sumKeg1.isActive, true);
   assert.equal(sumKeg1.rincianItems.length, 3);
-  assert.equal(sumKeg1.satuanSummary, '50 Orang · 180 Dus');
+  assert.equal(
+    sumKeg1.satuanSummary,
+    '50 Orang · 80 Dus (@ Rp\u00a045.000) · 100 Dus (@ Rp\u00a020.000)'
+  );
   // 50*120k + 80*45k + 100*20k = 6.000.000 + 3.600.000 + 2.000.000 = 11.600.000
   assert.equal(sumKeg1.estimasiTotal, 11600000);
   // 5.800.000 + 3.400.000 + 1.700.000 = 10.900.000

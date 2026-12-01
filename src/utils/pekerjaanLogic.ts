@@ -110,6 +110,8 @@ export function normalizeMaminPemakaian(
 export interface MaminSatuanBreakdown {
   satuan: string;
   volume: number;
+  hargaSatuan?: number;
+  uraian?: string;
 }
 
 export interface RekeningMaminTotals {
@@ -123,9 +125,14 @@ export interface RekeningMaminTotals {
 }
 
 export function computeRekeningMaminTotals(
-  items: Array<Pick<RekeningMaminItem, 'volume' | 'satuan' | 'hargaSatuan'>> = []
+  items: Array<
+    Pick<RekeningMaminItem, 'volume' | 'satuan' | 'hargaSatuan'> & { uraian?: string }
+  > = []
 ): RekeningMaminTotals {
-  const satuanMap = new Map<string, { label: string; volume: number }>();
+  const bucketMap = new Map<
+    string,
+    { label: string; normSatuan: string; volume: number; hargaSatuan?: number; uraian?: string }
+  >();
   let totalVolume = 0;
   let estimasiPagu = 0;
   let hasPricedItem = false;
@@ -136,37 +143,75 @@ export function computeRekeningMaminTotals(
         ? Math.round(item.volume)
         : 0;
     const cleanSatuan = (item.satuan || '').trim() || 'Pax';
-    const normKey = cleanSatuan.toLowerCase();
+    const normSatuan = cleanSatuan.toLowerCase();
+    const cleanUraian = (item.uraian || '').trim();
+    const hasHarga =
+      typeof item.hargaSatuan === 'number' &&
+      Number.isFinite(item.hargaSatuan) &&
+      item.hargaSatuan >= 0;
+    const roundedHarga = hasHarga ? Math.round(item.hargaSatuan!) : undefined;
+
+    // Jangan gabungkan item dengan satuan sama (mis. Dus) jika harga satuannya berbeda
+    const groupKey = hasHarga
+      ? `${normSatuan}::harga:${roundedHarga}`
+      : cleanUraian
+      ? `${normSatuan}::uraian:${cleanUraian.toLowerCase()}`
+      : `${normSatuan}::plain`;
+
     if (vol > 0) {
       totalVolume += vol;
-      const prev = satuanMap.get(normKey);
+      const prev = bucketMap.get(groupKey);
       if (prev) {
         prev.volume += vol;
       } else {
-        satuanMap.set(normKey, { label: cleanSatuan, volume: vol });
+        bucketMap.set(groupKey, {
+          label: cleanSatuan,
+          normSatuan,
+          volume: vol,
+          ...(roundedHarga !== undefined ? { hargaSatuan: roundedHarga } : {}),
+          ...(cleanUraian ? { uraian: cleanUraian } : {}),
+        });
       }
     }
-    if (
-      typeof item.hargaSatuan === 'number' &&
-      Number.isFinite(item.hargaSatuan) &&
-      item.hargaSatuan >= 0
-    ) {
+    if (hasHarga) {
       hasPricedItem = true;
       if (vol > 0) {
-        estimasiPagu += Math.round(vol * item.hargaSatuan);
+        estimasiPagu += Math.round(vol * item.hargaSatuan!);
       }
     }
   }
 
-  const bySatuan: MaminSatuanBreakdown[] = Array.from(satuanMap.values()).map((v) => ({
+  const buckets = Array.from(bucketMap.values());
+  const satuanCount = new Map<string, number>();
+  for (const b of buckets) {
+    satuanCount.set(b.normSatuan, (satuanCount.get(b.normSatuan) || 0) + 1);
+  }
+
+  const bySatuan: MaminSatuanBreakdown[] = buckets.map((v) => ({
     satuan: v.label,
     volume: v.volume,
+    ...(v.hargaSatuan !== undefined ? { hargaSatuan: v.hargaSatuan } : {}),
+    ...(v.uraian !== undefined ? { uraian: v.uraian } : {}),
   }));
   const summaryLabel =
-    bySatuan.length > 0
-      ? bySatuan.map((b) => `${b.volume.toLocaleString('id-ID')} ${b.satuan}`).join(' · ')
+    buckets.length > 0
+      ? buckets
+          .map((b) => {
+            const base = `${b.volume.toLocaleString('id-ID')} ${b.label}`;
+            if ((satuanCount.get(b.normSatuan) || 0) > 1) {
+              if (b.hargaSatuan !== undefined) {
+                return `${base} (@ ${formatRupiah(b.hargaSatuan)})`;
+              }
+              if (b.uraian) {
+                return `${base} (${b.uraian})`;
+              }
+            }
+            return base;
+          })
+          .join(' · ')
       : '';
-  const singleSatuan = bySatuan.length === 1 ? bySatuan[0].satuan : undefined;
+  const uniqueSatuan = new Set(buckets.map((b) => b.normSatuan));
+  const singleSatuan = uniqueSatuan.size === 1 ? buckets[0].label : undefined;
 
   return {
     itemCount: items.length,

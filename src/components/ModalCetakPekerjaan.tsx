@@ -26,7 +26,6 @@ import {
   SKEMA_KONTRAK_LIST,
   SKEMA_PEMBAYARAN_LIST,
   STATUS_PENCAIRAN_LIST,
-  buildPekerjaanCsvContent,
   calculatePekerjaanStats,
   computePaketProgress,
   filterPaketPekerjaan,
@@ -49,6 +48,10 @@ import {
   summarizeRekeningAnggaran,
   summarizeTerminPencairan,
 } from '../utils/pekerjaanLogic';
+import {
+  exportPekerjaanKartuXlsx,
+  exportPekerjaanRekapXlsx,
+} from '../utils/xlsxReports';
 
 export type PrintPekerjaanMode = 'rekap' | 'kartu';
 
@@ -430,18 +433,53 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     window.print();
   };
 
-  const handleExportCsv = () => {
-    const csv = buildPekerjaanCsvContent(activeItems, todayIso, rekeningList);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `Cetak_Pekerjaan_${todayIso}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    onNotify?.(`Data cetak pekerjaan (${activeItems.length} paket) berhasil diekspor ke CSV.`);
+  const handleExportXlsx = async () => {
+    try {
+      if (printMode === 'kartu') {
+        await exportPekerjaanKartuXlsx(
+          {
+            items: activeItems,
+            rekeningList,
+            pejabatConfig,
+            todayIso,
+            includeTahapan,
+            includeTtd,
+            printedDateText,
+          },
+          `Kartu_Kendali_Pekerjaan_${todayIso}.xlsx`
+        );
+        onNotify?.(
+          `Kartu Kendali XLSX (${activeItems.length} paket, F4 margin 1 cm) berhasil diekspor.`
+        );
+      } else {
+        await exportPekerjaanRekapXlsx(
+          {
+            items: activeItems,
+            rekeningList,
+            pejabatConfig,
+            todayIso,
+            stats,
+            tahunSummaries,
+            rekeningSummaries: rekeningPrintSummaries,
+            jenisSummaries,
+            activeFilterLabels,
+            showTahunSummary: tahunAnggaran === 'all',
+            includeRingkasan,
+            includeTahapan,
+            includeTtd,
+            printedDateText,
+          },
+          `Cetak_Pekerjaan_${todayIso}.xlsx`
+        );
+        onNotify?.(
+          `Laporan Rekap XLSX (${activeItems.length} paket, F4 margin 1 cm) berhasil diekspor.`
+        );
+      }
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'Gagal mengekspor laporan ke XLSX.'
+      );
+    }
   };
 
   const stageStatusLabel = (st: 'belum_mulai' | 'sedang_berjalan' | 'selesai') => {
@@ -505,12 +543,13 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
 
             <button
               type="button"
-              onClick={handleExportCsv}
+              onClick={handleExportXlsx}
               disabled={activeItems.length === 0}
+              title="Unduh XLSX sesuai tampilan cetak (F4, margin 1 cm)"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
-              <span>CSV ({activeItems.length})</span>
+              <span>XLSX ({activeItems.length})</span>
             </button>
 
             <button

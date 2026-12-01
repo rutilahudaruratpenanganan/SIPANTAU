@@ -81,7 +81,7 @@ import {
   isSessionIdleExpired,
   parseStoredTimestamp,
 } from './utils/authLogic';
-import { CheckCircle2, Clock } from 'lucide-react';
+import { CheckCircle2, Clock, Archive, History, Lock, Unlock } from 'lucide-react';
 import {
   AgendaMutationPayload,
   AgendaReschedulePayload,
@@ -134,6 +134,22 @@ import {
   uploadSuratKeluarDb,
 } from './services/firestoreService';
 import { summarizeSubKegiatanMaster } from './utils/pekerjaanLogic';
+import {
+  ACTIVE_TAHUN_STORAGE_KEY,
+  TahunAnggaranFilter,
+  filterAgendaByTahunAnggaran,
+  filterPaketByTahunAnggaran,
+  filterRekeningByTahunAnggaran,
+  filterSuratByTahunAnggaran,
+  formatTahunAnggaranLabel,
+  getArchiveYearStatus,
+  getCarryOverSuratList,
+  getSelectableTahunAnggaranOptions,
+  getSuratTahunAnggaran,
+  isSuratCarryOver,
+  parseStoredTahunSelection,
+  serializeTahunSelection,
+} from './utils/tahunAnggaranLogic';
 
 const AUTH_ACCOUNT_STORAGE_KEY = 'sipantau_auth_account_id';
 const AUTH_LAST_ACTIVITY_STORAGE_KEY = 'sipantau_last_activity_at';
@@ -216,6 +232,21 @@ export default function App() {
       }
     : personelList[0] || INITIAL_PERSONEL[0];
   const currentRole: Role = currentUser.peran;
+
+  // Active Tahun Anggaran (defaults automatically to current calendar year; resets on year rollover)
+  const currentCalendarYear = new Date().getFullYear();
+  const [activeTahunAnggaran, setActiveTahunAnggaran] = useState<TahunAnggaranFilter>(() => {
+    try {
+      return parseStoredTahunSelection(
+        localStorage.getItem(ACTIVE_TAHUN_STORAGE_KEY),
+        currentCalendarYear
+      );
+    } catch {
+      return currentCalendarYear;
+    }
+  });
+  const [includeCarryOverSurat, setIncludeCarryOverSurat] = useState<boolean>(false);
+  const [archiveEditUnlocked, setArchiveEditUnlocked] = useState<boolean>(false);
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -657,6 +688,17 @@ export default function App() {
       return;
     }
 
+    if (activeTahunAnggaran !== 'all') {
+      const targetYear = getSuratTahunAnggaran(targetSurat);
+      if (targetYear !== null && targetYear !== activeTahunAnggaran) {
+        if (isSuratCarryOver(targetSurat, activeTahunAnggaran)) {
+          setIncludeCarryOverSurat(true);
+        } else {
+          handleChangeTahunAnggaran(targetYear);
+        }
+      }
+    }
+
     setSearchQuery('');
     setSelectedTahap('all');
     setSelectedPersonel('all');
@@ -995,21 +1037,59 @@ export default function App() {
     }
   }, []);
 
-  const handleLoginSuccess = (account: LoginAccount) => {
+  const handleChangeTahunAnggaran = useCallback(
+    (nextTahun: TahunAnggaranFilter, silent = false) => {
+      setActiveTahunAnggaran(nextTahun);
+      setIncludeCarryOverSurat(false);
+      setArchiveEditUnlocked(false);
+      setHighlightedSuratId(null);
+      try {
+        localStorage.setItem(
+          ACTIVE_TAHUN_STORAGE_KEY,
+          serializeTahunSelection(nextTahun, currentCalendarYear)
+        );
+      } catch {
+        // ignore localStorage errors
+      }
+      if (!silent) {
+        showToast(
+          `Tampilan beralih ke ${formatTahunAnggaranLabel(nextTahun, currentCalendarYear)}.`
+        );
+      }
+    },
+    [currentCalendarYear]
+  );
+
+  const handleLoginSuccess = (
+    account: LoginAccount,
+    selectedTahun: TahunAnggaranFilter = currentCalendarYear
+  ) => {
     const now = Date.now();
     lastActivityRef.current = now;
     lastPersistedActivityRef.current = now;
     try {
       localStorage.setItem(AUTH_ACCOUNT_STORAGE_KEY, account.id);
       localStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
+      localStorage.setItem(
+        ACTIVE_TAHUN_STORAGE_KEY,
+        serializeTahunSelection(selectedTahun, currentCalendarYear)
+      );
     } catch {
       // ignore localStorage errors
     }
+    setActiveTahunAnggaran(selectedTahun);
+    setIncludeCarryOverSurat(false);
+    setArchiveEditUnlocked(false);
     setSessionNotice(null);
     setIdleWarningSeconds(null);
     setLoggedInAccountId(account.id);
     setActiveTab('dashboard');
-    showToast(`Selamat datang, ${account.nama} (${account.displayRole}).`);
+    showToast(
+      `Selamat datang, ${account.nama} (${account.displayRole}) · ${formatTahunAnggaranLabel(
+        selectedTahun,
+        currentCalendarYear
+      )}.`
+    );
   };
 
   const handleLogout = useCallback((reason: 'manual' | 'idle' = 'manual') => {
@@ -1168,6 +1248,11 @@ export default function App() {
     payload: AgendaMutationPayload,
     editingId?: string
   ) => {
+    if (!canMutateInActiveTahun) {
+      throw new Error(
+        `Mode Arsip TA ${activeTahunAnggaran} terkunci. Beralih ke TA ${currentCalendarYear} atau buka kunci koreksi arsip terlebih dahulu.`
+      );
+    }
     if (editingId) {
       await updateAgendaEventDb(editingId, payload);
       showToast(`Agenda "${payload.judul}" berhasil diperbarui.`);
@@ -1181,6 +1266,11 @@ export default function App() {
   };
 
   const handleDeleteAgenda = async (agendaId: string) => {
+    if (!canMutateInActiveTahun) {
+      throw new Error(
+        `Mode Arsip TA ${activeTahunAnggaran} terkunci. Buka kunci koreksi arsip terlebih dahulu.`
+      );
+    }
     const target = agendaList.find((a) => a.id === agendaId);
     await deleteAgendaEventDb(agendaId);
     showToast(
@@ -1189,6 +1279,11 @@ export default function App() {
   };
 
   const handleCancelAgenda = async (agendaId: string, alasan?: string) => {
+    if (!canMutateInActiveTahun) {
+      throw new Error(
+        `Mode Arsip TA ${activeTahunAnggaran} terkunci. Buka kunci koreksi arsip terlebih dahulu.`
+      );
+    }
     const target = agendaList.find((a) => a.id === agendaId);
     await cancelAgendaEventDb(agendaId, currentUser.nama, alasan);
     showToast(
@@ -1200,6 +1295,11 @@ export default function App() {
     agendaId: string,
     payload: AgendaReschedulePayload
   ) => {
+    if (!canMutateInActiveTahun) {
+      throw new Error(
+        `Mode Arsip TA ${activeTahunAnggaran} terkunci. Buka kunci koreksi arsip terlebih dahulu.`
+      );
+    }
     const target = agendaList.find((a) => a.id === agendaId);
     await rescheduleAgendaEventDb(agendaId, payload);
     showToast(
@@ -1208,6 +1308,11 @@ export default function App() {
   };
 
   const handleReactivateAgenda = async (agendaId: string) => {
+    if (!canMutateInActiveTahun) {
+      throw new Error(
+        `Mode Arsip TA ${activeTahunAnggaran} terkunci. Buka kunci koreksi arsip terlebih dahulu.`
+      );
+    }
     const target = agendaList.find((a) => a.id === agendaId);
     await reactivateAgendaEventDb(agendaId, currentUser.nama);
     showToast(
@@ -1397,40 +1502,100 @@ export default function App() {
     }
   };
 
-  // Handler: Export CSV (mendukung hasil filter rekap beserta history lengkap)
-  const handleExportCsv = async (
+  // Handler: Export XLSX (tampilan rekap resmi F4 dengan margin 1 cm)
+  const handleExportXlsx = async (
     customList?: SuratMasuk[],
     options?: { includeHistory?: boolean }
   ) => {
-    const targetList = customList ?? suratList;
+    const targetList = customList ?? filteredList;
     const includeHistory = options?.includeHistory ?? true;
-    const { buildRekapCsvContent } = await import('./utils/rekapLogic');
-    const csvContent = buildRekapCsvContent(targetList, includeHistory);
+    try {
+      const { exportPersuratanRekapXlsx } = await import('./utils/xlsxReports');
+      const filterDescParts: string[] = [];
+      if (selectedTahap !== 'all') {
+        filterDescParts.push(`Status: ${selectedTahap}`);
+      }
+      if (selectedPersonel !== 'all') {
+        filterDescParts.push(`Personel: ${selectedPersonel}`);
+      }
+      if (searchQuery.trim()) {
+        filterDescParts.push(`Kata Kunci: "${searchQuery.trim()}"`);
+      }
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `Rekap_Persuratan_WASDAL_${new Date().toISOString().split('T')[0]}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast(`File CSV rekapitulasi (${targetList.length} surat) berhasil diunduh.`);
+      await exportPersuratanRekapXlsx({
+        suratList: targetList,
+        pejabatConfig,
+        includeHistory,
+        statusLabel:
+          filterDescParts.length > 0
+            ? filterDescParts.join(' · ')
+            : 'Semua Status (Selesai & Dalam Proses)',
+      });
+      showToast(
+        `File XLSX rekapitulasi (${targetList.length} surat, F4 margin 1 cm) berhasil diunduh.`
+      );
+    } catch (err) {
+      setAsyncError(err instanceof Error ? err : new Error(String(err)));
+    }
   };
 
-  // Calculate filtered list and dashboard statistics
-  const filteredList = filterSurat(suratList, {
+  // Multi-year isolation & archive status derivation
+  const selectableTahunOptions = getSelectableTahunAnggaranOptions({
+    suratList,
+    agendaList,
+    paketList: paketPekerjaanList,
+    rekeningList,
+    currentYear: currentCalendarYear,
+  });
+
+  const archiveYearStatus = getArchiveYearStatus(
+    activeTahunAnggaran,
+    currentCalendarYear
+  );
+  const isArchiveReadOnly =
+    archiveYearStatus.isArchive &&
+    (!isFullAccessRole(currentRole) || !archiveEditUnlocked);
+  const canMutateInActiveTahun = !isArchiveReadOnly;
+
+  const ensureCanMutateInActiveTahun = () => {
+    if (canMutateInActiveTahun) return true;
+    showToast(
+      isFullAccessRole(currentRole)
+        ? `Mode Arsip TA ${activeTahunAnggaran} terkunci. Klik "Buka Kunci Koreksi Arsip" atau pindah ke TA ${currentCalendarYear} untuk menambah/mengubah data.`
+        : `Mode Arsip TA ${activeTahunAnggaran} bersifat baca-saja untuk Staf. Pindah ke TA ${currentCalendarYear} untuk input data baru.`
+    );
+    return false;
+  };
+
+  const carryOverSuratList = getCarryOverSuratList(suratList, activeTahunAnggaran);
+  const scopedSuratForDisplay = filterSuratByTahunAnggaran(
+    suratList,
+    activeTahunAnggaran,
+    { includeCarryOver: includeCarryOverSurat }
+  );
+  const scopedAgendaList = filterAgendaByTahunAnggaran(
+    agendaList,
+    activeTahunAnggaran
+  );
+  const scopedRekeningList = filterRekeningByTahunAnggaran(
+    rekeningList,
+    activeTahunAnggaran
+  );
+  const scopedPaketList = filterPaketByTahunAnggaran(
+    paketPekerjaanList,
+    activeTahunAnggaran,
+    rekeningList
+  );
+
+  // Calculate filtered list and dashboard statistics strictly within active fiscal year scope
+  const filteredList = filterSurat(scopedSuratForDisplay, {
     searchQuery,
     tahapId: selectedTahap,
     personelName: selectedPersonel,
     status: selectedStatus,
   });
 
-  const dashboardStats = calculateDashboardStats(suratList, personelList);
+  const dashboardStats = calculateDashboardStats(scopedSuratForDisplay, personelList);
 
   if (!dbReady) {
     return (
@@ -1455,6 +1620,9 @@ export default function App() {
         <LoginPage
           accounts={loginAccounts}
           akunKredensialMap={akunKredensialMap}
+          tahunOptions={selectableTahunOptions}
+          currentCalendarYear={currentCalendarYear}
+          initialTahun={activeTahunAnggaran}
           onLoginSuccess={handleLoginSuccess}
           sessionNotice={sessionNotice}
         />
@@ -1499,12 +1667,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Navbar with Branding, Notification Bell & Authenticated Account Menu */}
+      {/* Top Navbar with Branding, Fiscal Year Switcher, Notification Bell & Authenticated Account Menu */}
       <Navbar
         currentRole={currentRole}
         currentAccount={loggedInAccount}
         activeTab={activeTab}
         onChangeTab={setActiveTab}
+        activeTahun={activeTahunAnggaran}
+        tahunOptions={selectableTahunOptions}
+        currentCalendarYear={currentCalendarYear}
+        onChangeTahun={(yr) => handleChangeTahunAnggaran(yr)}
         onLogout={() => handleLogout('manual')}
         notifications={accountNotifications}
         unreadNotificationsCount={unreadNotificationsCount}
@@ -1522,7 +1694,7 @@ export default function App() {
         
         {/* Role & Access Info Bar */}
         <div className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs print:hidden">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-slate-700">Akses Pengguna Aktif:</span>
             <span className={`px-2 py-0.5 rounded-md font-bold ${
               isFullAccessRole(currentRole)
@@ -1538,13 +1710,73 @@ export default function App() {
                 : `Hak akses ${loggedInAccount.displayRole}: Pemantauan tindak lanjut, registrasi, upload surat keluar & manajemen akun pribadi.`}
             </span>
           </div>
+          <div className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+            Cakupan Data: <span className="text-blue-700">{formatTahunAnggaranLabel(activeTahunAnggaran, currentCalendarYear)}</span>
+          </div>
         </div>
+
+        {/* Mode Arsip Banner (ketika melihat tahun lampau) */}
+        {archiveYearStatus.isArchive && (
+          <div
+            data-testid="archive-mode-banner"
+            role="status"
+            className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 print:hidden"
+          >
+            <div className="flex items-start gap-2.5">
+              <Archive className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-bold">
+                  Mode Arsip — Tahun Anggaran {activeTahunAnggaran}
+                </div>
+                <p className="text-amber-900">
+                  {isArchiveReadOnly
+                    ? `Anda sedang melihat arsip historis TA ${activeTahunAnggaran}. Input data baru dikunci agar tidak salah masuk ke tahun lalu (tahun berjalan: TA ${currentCalendarYear}).`
+                    : `Kunci koreksi arsip dibuka sementara untuk TA ${activeTahunAnggaran}. Pastikan perubahan memang ditujukan untuk data historis.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isFullAccessRole(currentRole) ? (
+                <button
+                  type="button"
+                  data-testid="toggle-archive-unlock-btn"
+                  onClick={() => setArchiveEditUnlocked((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-950 font-semibold transition-colors whitespace-nowrap"
+                >
+                  {archiveEditUnlocked ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Kunci Kembali Arsip</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Buka Kunci Koreksi</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 border border-amber-300 text-amber-900 font-semibold">
+                  <Lock className="w-3 h-3" />
+                  <span>Baca-Saja</span>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => handleChangeTahunAnggaran(currentCalendarYear)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold transition-colors whitespace-nowrap"
+              >
+                <span>Kembali ke TA {currentCalendarYear}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* VIEW 1: DASHBOARD */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
             <DashboardAgendaTicker
-              agendaList={agendaList}
+              agendaList={scopedAgendaList}
               onOpenEvent={(ev) => {
                 setSelectedAgendaForEditId(ev.id);
                 setAgendaInitialOpts({});
@@ -1558,10 +1790,53 @@ export default function App() {
               selectedTahap={selectedTahap}
               onSelectTahap={(tahap) => {
                 setSelectedTahap(tahap);
-                // Also scroll gently to the table below
               }}
-              onOpenTambahSurat={() => setIsModalSuratMasukOpen(true)}
+              onOpenTambahSurat={() => {
+                if (!ensureCanMutateInActiveTahun()) return;
+                setIsModalSuratMasukOpen(true);
+              }}
+              activeTahunLabel={formatTahunAnggaranLabel(
+                activeTahunAnggaran,
+                currentCalendarYear
+              )}
+              canCreate={canMutateInActiveTahun}
             />
+
+            {/* Carry-Over Unfinished Letters Banner */}
+            {activeTahunAnggaran !== 'all' && carryOverSuratList.length > 0 && (
+              <div
+                data-testid="carry-over-banner"
+                className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-950"
+              >
+                <div className="flex items-start gap-2.5">
+                  <History className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">
+                      Surat Lintas Tahun ({carryOverSuratList.length} belum selesai):
+                    </span>{' '}
+                    <span className="text-blue-900">
+                      Terdapat {carryOverSuratList.length} surat dari TA sebelumnya yang masih berstatus dalam proses. Tampilkan sementara jika ingin tetap ditindaklanjuti di TA {activeTahunAnggaran}.
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="toggle-carry-over-btn"
+                    onClick={() => setIncludeCarryOverSurat((v) => !v)}
+                    className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors whitespace-nowrap ${
+                      includeCarryOverSurat
+                        ? 'bg-blue-700 border-blue-700 text-white hover:bg-blue-800'
+                        : 'bg-white border-blue-300 text-blue-900 hover:bg-blue-100'
+                    }`}
+                  >
+                    {includeCarryOverSurat
+                      ? 'Sembunyikan Lintas Tahun'
+                      : `Tampilkan di Daftar (${carryOverSuratList.length})`}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -1579,6 +1854,7 @@ export default function App() {
                 suratList={filteredList}
                 personelList={personelList}
                 currentRole={currentRole}
+                activeTahunAnggaran={activeTahunAnggaran}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
                 selectedTahap={selectedTahap}
@@ -1591,12 +1867,17 @@ export default function App() {
                   setSelectedSuratForTindakLanjutId(s.id);
                   setIsModalTindakLanjutOpen(true);
                 }}
-                onOpenEditSurat={(s) => setSelectedSuratForEditId(s.id)}
+                onOpenEditSurat={(s) => {
+                  if (!ensureCanMutateInActiveTahun()) return;
+                  setSelectedSuratForEditId(s.id);
+                }}
                 onOpenDisposisi={(s) => {
+                  if (!ensureCanMutateInActiveTahun()) return;
                   setSelectedSuratForDisposisiId(s.id);
                   setIsModalDisposisiOpen(true);
                 }}
                 onOpenUploadSuratKeluar={(s) => {
+                  if (!ensureCanMutateInActiveTahun()) return;
                   setSelectedSuratForSuratKeluarId(s.id);
                   setIsModalUploadSuratKeluarOpen(true);
                 }}
@@ -1609,10 +1890,11 @@ export default function App() {
                   setIsModalLembarDisposisiOpen(true);
                 }}
                 onDeleteSurat={(s) => {
+                  if (!ensureCanMutateInActiveTahun()) return;
                   setSelectedSuratForDeleteId(s.id);
                   setIsModalDeleteOpen(true);
                 }}
-                onExportCsv={handleExportCsv}
+                onExportXlsx={() => handleExportXlsx()}
                 highlightedSuratId={highlightedSuratId}
               />
             </div>
@@ -1622,28 +1904,62 @@ export default function App() {
         {/* VIEW 2: DAFTAR SURAT LENGKAP */}
         {activeTab === 'surat' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
                   Daftar Seluruh Surat Masuk & Disposisi
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Monitoring persuratan persetujuan dan tindak lanjut Tim Wasdal
+                  Monitoring persuratan persetujuan dan tindak lanjut Tim Wasdal · {formatTahunAnggaranLabel(activeTahunAnggaran, currentCalendarYear)}
                 </p>
               </div>
 
               <button
-                onClick={() => setIsModalSuratMasukOpen(true)}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors"
+                onClick={() => {
+                  if (!ensureCanMutateInActiveTahun()) return;
+                  setIsModalSuratMasukOpen(true);
+                }}
+                disabled={!canMutateInActiveTahun}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors"
               >
                 + Registrasi Surat Masuk
               </button>
             </div>
 
+            {activeTahunAnggaran !== 'all' && carryOverSuratList.length > 0 && (
+              <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-950">
+                <div className="flex items-start gap-2.5">
+                  <History className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">
+                      Surat Lintas Tahun ({carryOverSuratList.length} belum selesai):
+                    </span>{' '}
+                    <span className="text-blue-900">
+                      Terdapat {carryOverSuratList.length} surat dari tahun sebelumnya yang masih berstatus dalam proses.
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIncludeCarryOverSurat((v) => !v)}
+                  className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                    includeCarryOverSurat
+                      ? 'bg-blue-700 border-blue-700 text-white hover:bg-blue-800'
+                      : 'bg-white border-blue-300 text-blue-900 hover:bg-blue-100'
+                  }`}
+                >
+                  {includeCarryOverSurat
+                    ? 'Sembunyikan Lintas Tahun'
+                    : `Tampilkan di Daftar (${carryOverSuratList.length})`}
+                </button>
+              </div>
+            )}
+
             <SuratTable
               suratList={filteredList}
               personelList={personelList}
               currentRole={currentRole}
+              activeTahunAnggaran={activeTahunAnggaran}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
               selectedTahap={selectedTahap}
@@ -1656,12 +1972,17 @@ export default function App() {
                 setSelectedSuratForTindakLanjutId(s.id);
                 setIsModalTindakLanjutOpen(true);
               }}
-              onOpenEditSurat={(s) => setSelectedSuratForEditId(s.id)}
+              onOpenEditSurat={(s) => {
+                if (!ensureCanMutateInActiveTahun()) return;
+                setSelectedSuratForEditId(s.id);
+              }}
               onOpenDisposisi={(s) => {
+                if (!ensureCanMutateInActiveTahun()) return;
                 setSelectedSuratForDisposisiId(s.id);
                 setIsModalDisposisiOpen(true);
               }}
               onOpenUploadSuratKeluar={(s) => {
+                if (!ensureCanMutateInActiveTahun()) return;
                 setSelectedSuratForSuratKeluarId(s.id);
                 setIsModalUploadSuratKeluarOpen(true);
               }}
@@ -1674,10 +1995,11 @@ export default function App() {
                 setIsModalLembarDisposisiOpen(true);
               }}
               onDeleteSurat={(s) => {
+                if (!ensureCanMutateInActiveTahun()) return;
                 setSelectedSuratForDeleteId(s.id);
                 setIsModalDeleteOpen(true);
               }}
-              onExportCsv={handleExportCsv}
+              onExportXlsx={() => handleExportXlsx()}
               highlightedSuratId={highlightedSuratId}
             />
           </div>
@@ -1793,9 +2115,10 @@ export default function App() {
         {/* VIEW 4: REKAPITULASI RESMI & PRINT */}
         {activeTab === 'rekap' && (
           <RekapView
-            suratList={suratList}
+            suratList={scopedSuratForDisplay}
             pejabatConfig={pejabatConfig}
-            onExportCsv={handleExportCsv}
+            activeTahunAnggaran={activeTahunAnggaran}
+            onNotify={showToast}
             onOpenPdfViewer={(f) => {
               setSelectedFileForViewer(f);
               setIsModalPdfViewerOpen(true);
@@ -1806,7 +2129,7 @@ export default function App() {
         {/* VIEW 5: BACKUP ARSIP SURAT SELESAI (KHUSUS AKUN PENDISPOSISI) */}
         {activeTab === 'backup' && canAccessBackup(currentRole) && (
           <BackupView
-            suratList={suratList}
+            suratList={scopedSuratForDisplay}
             pejabatConfig={pejabatConfig}
             currentRole={currentRole}
             currentUser={currentUser}
@@ -1832,11 +2155,14 @@ export default function App() {
         {/* VIEW 7: KALENDER & AGENDA KEGIATAN */}
         {activeTab === 'agenda' && (
           <AgendaView
-            agendaList={agendaList}
+            agendaList={scopedAgendaList}
             personelList={personelList}
             pejabatConfig={pejabatConfig}
             currentUser={currentUser}
+            activeTahunAnggaran={activeTahunAnggaran}
+            canCreate={canMutateInActiveTahun}
             onOpenCreate={(opts) => {
+              if (!ensureCanMutateInActiveTahun()) return;
               setSelectedAgendaForEditId(null);
               setAgendaInitialOpts(opts || {});
               setIsModalAgendaOpen(true);
@@ -1853,17 +2179,22 @@ export default function App() {
         {/* VIEW 8: PEMANTAUAN KEGIATAN & PEKERJAAN */}
         {activeTab === 'pekerjaan' && (
           <PekerjaanView
-            paketList={paketPekerjaanList}
-            rekeningList={rekeningList}
+            paketList={scopedPaketList}
+            rekeningList={scopedRekeningList}
             subKegiatanList={subKegiatanList}
             personelList={personelList}
+            pejabatConfig={pejabatConfig}
             currentUser={currentUser}
             currentRole={currentRole}
+            activeTahunAnggaran={activeTahunAnggaran}
+            canCreate={canMutateInActiveTahun}
             onOpenCreate={() => {
+              if (!ensureCanMutateInActiveTahun()) return;
               setSelectedPaketForEditId(null);
               setIsModalPaketOpen(true);
             }}
             onOpenEdit={(paket) => {
+              if (!ensureCanMutateInActiveTahun()) return;
               setSelectedPaketForEditId(paket.id);
               setIsModalPaketOpen(true);
             }}
@@ -1871,8 +2202,12 @@ export default function App() {
               setSelectedPaketForWorkflowId(paket.id);
               setIsModalWorkflowOpen(true);
             }}
-            onOpenKelolaRekening={() => setIsModalKodeRekeningOpen(true)}
+            onOpenKelolaRekening={() => {
+              if (!ensureCanMutateInActiveTahun()) return;
+              setIsModalKodeRekeningOpen(true);
+            }}
             onOpenKelolaSubKegiatan={(target) => {
+              if (!ensureCanMutateInActiveTahun()) return;
               setSelectedSubKegiatanTarget(target || null);
               setIsModalSubKegiatanOpen(true);
             }}
@@ -1892,7 +2227,10 @@ export default function App() {
               });
               setIsModalCetakPekerjaanOpen(true);
             }}
-            onDeletePaket={handleDeletePaketPekerjaan}
+            onDeletePaket={async (paketId) => {
+              if (!ensureCanMutateInActiveTahun()) return;
+              await handleDeletePaketPekerjaan(paketId);
+            }}
             onNotify={showToast}
           />
         )}
@@ -1906,6 +2244,7 @@ export default function App() {
         <ModalSuratMasuk
           isOpen={isModalSuratMasukOpen || Boolean(selectedSuratForEdit)}
           initialSurat={selectedSuratForEdit}
+          defaultTahunAnggaran={activeTahunAnggaran}
           onClose={() => {
             setIsModalSuratMasukOpen(false);
             setSelectedSuratForEditId(null);
@@ -1946,11 +2285,24 @@ export default function App() {
           surat={selectedSuratForTindakLanjut}
           currentRole={currentRole}
           currentUser={currentUser}
-          onAdvanceStage={handleAdvanceStage}
-          onUpdateStatusSelesai={handleUpdateStatusSelesai}
-          onSetTahapDirect={handleSetTahapDirect}
-          onAddCatatan={handleAddCatatan}
+          onAdvanceStage={(id, stage, catatan) => {
+            if (!ensureCanMutateInActiveTahun()) return;
+            handleAdvanceStage(id, stage, catatan);
+          }}
+          onUpdateStatusSelesai={(id, status, catatan, tgl) => {
+            if (!ensureCanMutateInActiveTahun()) return;
+            handleUpdateStatusSelesai(id, status, catatan, tgl);
+          }}
+          onSetTahapDirect={(id, tahap, catatan) => {
+            if (!ensureCanMutateInActiveTahun()) return;
+            handleSetTahapDirect(id, tahap, catatan);
+          }}
+          onAddCatatan={(id, catatan) => {
+            if (!ensureCanMutateInActiveTahun()) return;
+            handleAddCatatan(id, catatan);
+          }}
           onOpenUploadSuratKeluar={(s) => {
+            if (!ensureCanMutateInActiveTahun()) return;
             setSelectedSuratForSuratKeluarId(s.id);
             setIsModalUploadSuratKeluarOpen(true);
           }}
@@ -1959,10 +2311,14 @@ export default function App() {
             setIsModalPdfViewerOpen(true);
           }}
           onOpenDisposisi={(s) => {
+            if (!ensureCanMutateInActiveTahun()) return;
             setSelectedSuratForDisposisiId(s.id);
             setIsModalDisposisiOpen(true);
           }}
-          onOpenEditSurat={(s) => setSelectedSuratForEditId(s.id)}
+          onOpenEditSurat={(s) => {
+            if (!ensureCanMutateInActiveTahun()) return;
+            setSelectedSuratForEditId(s.id);
+          }}
         />
       )}
 
@@ -2049,6 +2405,7 @@ export default function App() {
           initialDate={agendaInitialOpts.date}
           initialJamMulai={agendaInitialOpts.jamMulai}
           initialJamSelesai={agendaInitialOpts.jamSelesai}
+          defaultTahunAnggaran={activeTahunAnggaran}
           personelList={personelList}
           currentUser={currentUser}
           onSave={handleSaveAgenda}
@@ -2068,6 +2425,7 @@ export default function App() {
             setSelectedPaketForEditId(null);
           }}
           initialPaket={selectedPaketForEdit}
+          defaultTahunAnggaran={activeTahunAnggaran}
           personelList={personelList}
           rekeningList={rekeningList}
           paketList={paketPekerjaanList}
@@ -2090,8 +2448,16 @@ export default function App() {
           rekeningList={rekeningList}
           paketList={paketPekerjaanList}
           currentUser={currentUser}
-          onSaveProgress={handleSavePaketTahapan}
+          onSaveProgress={async (paketId, tahapan, tanggalSelesai, pencairan) => {
+            if (!canMutateInActiveTahun) {
+              throw new Error(
+                `Mode Arsip TA ${activeTahunAnggaran} terkunci. Buka kunci koreksi arsip terlebih dahulu.`
+              );
+            }
+            await handleSavePaketTahapan(paketId, tahapan, tanggalSelesai, pencairan);
+          }}
           onOpenEditPaket={(paket) => {
+            if (!ensureCanMutateInActiveTahun()) return;
             setSelectedPaketForEditId(paket.id);
             setIsModalPaketOpen(true);
           }}
@@ -2106,8 +2472,8 @@ export default function App() {
             setIsModalCetakPekerjaanOpen(false);
             setCetakPekerjaanInit(undefined);
           }}
-          paketList={paketPekerjaanList}
-          rekeningList={rekeningList}
+          paketList={scopedPaketList}
+          rekeningList={scopedRekeningList}
           subKegiatanList={subKegiatanList}
           pejabatConfig={pejabatConfig}
           initialState={cetakPekerjaanInit}
@@ -2123,6 +2489,7 @@ export default function App() {
           rekeningList={rekeningList}
           paketList={paketPekerjaanList}
           subKegiatanList={subKegiatanList}
+          defaultTahunAnggaran={activeTahunAnggaran}
           onSaveRekening={handleSaveRekeningAnggaran}
           onRolloverRekening={handleRolloverRekeningAnggaran}
           onDeleteRekening={handleDeleteRekeningAnggaran}

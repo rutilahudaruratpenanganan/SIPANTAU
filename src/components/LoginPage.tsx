@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Lock,
   UserCheck,
@@ -8,31 +8,47 @@ import {
   AlertCircle,
   ShieldCheck,
   ChevronDown,
+  CalendarRange,
 } from 'lucide-react';
 import loginBackdropUrl from '../assets/images/persuratan_login_backdrop_1795136209602.jpg';
 import { LoginAccount } from '../types';
 import { verifyAccountPassword } from '../utils/authLogic';
 import type { AkunKredensial } from '../types';
+import {
+  TahunAnggaranFilter,
+  formatTahunAnggaranLabel,
+} from '../utils/tahunAnggaranLogic';
 
 interface LoginPageProps {
   accounts: LoginAccount[];
   akunKredensialMap: Record<string, AkunKredensial>;
-  onLoginSuccess: (account: LoginAccount) => void;
+  tahunOptions: number[];
+  currentCalendarYear: number;
+  initialTahun: TahunAnggaranFilter;
+  onLoginSuccess: (account: LoginAccount, selectedTahun: TahunAnggaranFilter) => void;
   sessionNotice?: string | null;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({
   accounts,
   akunKredensialMap,
+  tahunOptions,
+  currentCalendarYear,
+  initialTahun,
   onLoginSuccess,
   sessionNotice,
 }) => {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [selectedTahun, setSelectedTahun] = useState<TahunAnggaranFilter>(initialTahun);
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [backdropFailed, setBackdropFailed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setSelectedTahun(initialTahun);
+  }, [initialTahun]);
 
   const ketuaAccounts = accounts.filter((a) => a.kategori === 'ketua_tim');
   const adminAccounts = accounts.filter((a) => a.kategori === 'administrator');
@@ -61,7 +77,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         setErrorMsg('Password tidak sesuai. Periksa kembali password akun Anda.');
         return;
       }
-      onLoginSuccess(selectedAccount);
+      onLoginSuccess(selectedAccount, selectedTahun);
     } catch {
       setErrorMsg('Terjadi kendala saat memverifikasi password. Silakan coba kembali.');
     } finally {
@@ -276,6 +292,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
+            </div>
+          </div>
+
+          {/* Tahun Anggaran Selector (Otomatis Tahun Berjalan) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="login-tahun-anggaran"
+                className="block font-semibold text-slate-700 text-xs"
+              >
+                Tahun Anggaran Aktif
+              </label>
+              <span className="text-[10px] font-medium text-blue-700">
+                Otomatis: TA {currentCalendarYear}
+              </span>
+            </div>
+            <div className="relative">
+              <CalendarRange className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id="login-tahun-anggaran"
+                value={String(selectedTahun)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedTahun(val === 'all' ? 'all' : Number(val));
+                }}
+                className="w-full appearance-none pl-9 pr-9 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 font-semibold focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+              >
+                {tahunOptions.map((yr) => (
+                  <option key={yr} value={String(yr)}>
+                    {formatTahunAnggaranLabel(yr, currentCalendarYear)}
+                  </option>
+                ))}
+                <option value="all">Semua Tahun (Arsip Lintas TA)</option>
+              </select>
+              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 

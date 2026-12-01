@@ -51,12 +51,15 @@ const MODAL_SUBKEGIATAN_BADGES = [
   { dot: 'bg-rose-600', box: 'bg-rose-50 border-rose-200 border-l-rose-600 text-rose-950' },
 ];
 
+import { TahunAnggaranFilter } from '../utils/tahunAnggaranLogic';
+
 interface ModalKodeRekeningProps {
   isOpen: boolean;
   onClose: () => void;
   rekeningList: RekeningAnggaran[];
   paketList: PaketPekerjaan[];
   subKegiatanList?: SubKegiatanMaster[];
+  defaultTahunAnggaran?: TahunAnggaranFilter;
   onSaveRekening: (
     payload: RekeningAnggaranMutationPayload,
     editingId?: string
@@ -73,12 +76,15 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   rekeningList,
   paketList,
   subKegiatanList = [],
+  defaultTahunAnggaran = 'all',
   onSaveRekening,
   onRolloverRekening,
   onDeleteRekening,
 }) => {
   const todayIso = useMemo(() => getTodayLocalIso(), []);
   const currentYear = new Date().getFullYear();
+  const preferredYear =
+    typeof defaultTahunAnggaran === 'number' ? defaultTahunAnggaran : currentYear;
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [kodeRekening, setKodeRekening] = useState('');
@@ -167,7 +173,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     setKodeRekening('');
     setUraian('');
     setSubKegiatan('');
-    setTahunText(String(currentYear));
+    setTahunText(String(preferredYear));
     setPaguAnggaran(0);
     setPaguText('');
     setHasManualPaguEdit(false);
@@ -188,7 +194,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     setIsRollingOver(false);
     setConfirmDeleteId(null);
     setIsDeletingId(null);
-  }, [isOpen]);
+  }, [isOpen, preferredYear]);
 
   // Initialize first row automatically when Mamin auto-detects or turns ON without legacy fields
   useEffect(() => {

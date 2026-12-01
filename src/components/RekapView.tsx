@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Printer,
   Download,
@@ -26,26 +26,35 @@ import {
   getRekapStatusLabel,
 } from '../utils/rekapLogic';
 
+import { exportPersuratanRekapXlsx } from '../utils/xlsxReports';
+import { TahunAnggaranFilter } from '../utils/tahunAnggaranLogic';
+
 interface RekapViewProps {
   suratList: SuratMasuk[];
   pejabatConfig: PejabatConfig;
-  onExportCsv: (filteredList?: SuratMasuk[], options?: { includeHistory?: boolean }) => void;
+  activeTahunAnggaran?: TahunAnggaranFilter;
+  onNotify?: (message: string) => void;
   onOpenPdfViewer: (file: DokumenFile) => void;
 }
 
 export const RekapView: React.FC<RekapViewProps> = ({
   suratList,
   pejabatConfig,
-  onExportCsv,
+  activeTahunAnggaran = 'all',
+  onNotify,
   onOpenPdfViewer,
 }) => {
   // --- State: Rekap Persuratan ---
   const [statusFilter, setStatusFilter] = useState<RekapStatusFilter>('all');
   const [dateBasis, setDateBasis] = useState<RekapDateBasis>('tanggalSurat');
-  const [suratTahunFilter, setSuratTahunFilter] = useState<number | 'all'>('all');
+  const [suratTahunFilter, setSuratTahunFilter] = useState<number | 'all'>(activeTahunAnggaran);
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [includeHistory, setIncludeHistory] = useState<boolean>(true);
+
+  useEffect(() => {
+    setSuratTahunFilter(activeTahunAnggaran);
+  }, [activeTahunAnggaran]);
 
   const availableSuratYears = useMemo(
     () => getAvailableSuratYears(suratList, dateBasis),
@@ -79,7 +88,7 @@ export const RekapView: React.FC<RekapViewProps> = ({
   const handleResetSuratFilters = () => {
     setStatusFilter('all');
     setDateBasis('tanggalSurat');
-    setSuratTahunFilter('all');
+    setSuratTahunFilter(activeTahunAnggaran);
     setDateFrom('');
     setDateTo('');
   };
@@ -93,6 +102,29 @@ export const RekapView: React.FC<RekapViewProps> = ({
     month: 'long',
     year: 'numeric',
   });
+
+  const handleExportXlsx = async () => {
+    if (filteredSuratList.length === 0) return;
+    try {
+      await exportPersuratanRekapXlsx({
+        suratList: filteredSuratList,
+        pejabatConfig,
+        includeHistory,
+        statusLabel: getRekapStatusLabel(statusFilter),
+        tahunLabel: suratTahunFilter === 'all' ? 'Semua Tahun' : suratTahunFilter,
+        dateBasisLabel: getRekapDateBasisLabel(dateBasis),
+        periodeLabel: formatRekapPeriodeLabel(dateFrom, dateTo),
+        printedDateText,
+      });
+      onNotify?.(
+        `File XLSX rekapitulasi (${filteredSuratList.length} surat, F4 margin 1 cm) berhasil diunduh.`
+      );
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'Gagal mengekspor rekap persuratan ke XLSX.'
+      );
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -112,12 +144,13 @@ export const RekapView: React.FC<RekapViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => onExportCsv(filteredSuratList, { includeHistory })}
+              onClick={handleExportXlsx}
               disabled={filteredSuratList.length === 0}
+              title="Unduh XLSX tampilan rekap resmi (F4, margin 1 cm)"
               className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors border border-slate-300 whitespace-nowrap"
             >
-              <Download className="w-4 h-4" />
-              <span>Ekspor CSV ({filteredSuratList.length})</span>
+              <Download className="w-4 h-4 text-emerald-700" />
+              <span>Ekspor XLSX ({filteredSuratList.length})</span>
             </button>
             <button
               type="button"
@@ -188,20 +221,29 @@ export const RekapView: React.FC<RekapViewProps> = ({
                   </label>
                   <select
                     id="rekap-surat-tahun"
+                    disabled={activeTahunAnggaran !== 'all'}
                     value={suratTahunFilter === 'all' ? 'all' : String(suratTahunFilter)}
                     onChange={(e) =>
                       setSuratTahunFilter(
                         e.target.value === 'all' ? 'all' : Number(e.target.value)
                       )
                     }
-                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="w-full px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 border border-slate-300 rounded-lg text-xs text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    <option value="all">Semua Tahun</option>
-                    {availableSuratYears.map((yr) => (
-                      <option key={yr} value={String(yr)}>
-                        {yr}
+                    {activeTahunAnggaran !== 'all' ? (
+                      <option value={String(activeTahunAnggaran)}>
+                        TA {activeTahunAnggaran}
                       </option>
-                    ))}
+                    ) : (
+                      <>
+                        <option value="all">Semua Tahun</option>
+                        {availableSuratYears.map((yr) => (
+                          <option key={yr} value={String(yr)}>
+                            {yr}
+                          </option>
+                        ))}
+                      </>
+                    )}
                   </select>
                 </div>
 

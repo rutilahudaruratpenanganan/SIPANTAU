@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BriefcaseBusiness,
@@ -20,6 +20,7 @@ import {
 import {
   JenisPelaksanaan,
   PaketPekerjaan,
+  PejabatConfig,
   Personel,
   RekeningAnggaran,
   Role,
@@ -27,13 +28,13 @@ import {
   StatusPencairan,
   SubKegiatanMaster,
 } from '../types';
+import { INITIAL_PEJABAT } from '../data/initialData';
 import { SubKegiatanEditTarget } from './ModalSubKegiatan';
 import {
   JENIS_PELAKSANAAN_LIST,
   PaketOverallStatus,
   SKEMA_PEMBAYARAN_LIST,
   STATUS_PENCAIRAN_LIST,
-  buildPekerjaanCsvContent,
   calculatePekerjaanStats,
   computePaketProgress,
   filterPaketPekerjaan,
@@ -52,10 +53,14 @@ import {
   resolvePaketPaguInfo,
   resolveTerminNominal,
   summarizeMakananMinuman,
+  summarizePaketByJenis,
+  summarizePaketByTahunAnggaran,
   summarizeRekeningAnggaran,
   summarizeSubKegiatanMaster,
   summarizeTerminPencairan,
 } from '../utils/pekerjaanLogic';
+import { exportPekerjaanRekapXlsx } from '../utils/xlsxReports';
+import { TahunAnggaranFilter } from '../utils/tahunAnggaranLogic';
 
 interface SubKegiatanColorTheme {
   groupBg: string;
@@ -171,8 +176,11 @@ interface PekerjaanViewProps {
   rekeningList: RekeningAnggaran[];
   subKegiatanList?: SubKegiatanMaster[];
   personelList: Personel[];
+  pejabatConfig?: PejabatConfig;
   currentUser: Personel;
   currentRole: Role;
+  activeTahunAnggaran?: TahunAnggaranFilter;
+  canCreate?: boolean;
   onOpenCreate: () => void;
   onOpenEdit: (paket: PaketPekerjaan) => void;
   onOpenWorkflow: (paket: PaketPekerjaan) => void;
@@ -198,6 +206,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   paketList,
   rekeningList,
   subKegiatanList = [],
+  pejabatConfig = INITIAL_PEJABAT,
+  activeTahunAnggaran = 'all',
+  canCreate = true,
   onOpenCreate,
   onOpenEdit,
   onOpenWorkflow,
@@ -211,12 +222,17 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubKegiatan, setSelectedSubKegiatan] = useState<string | 'all'>('all');
   const [selectedKodeRekening, setSelectedKodeRekening] = useState<string | 'all'>('all');
-  const [selectedTahun, setSelectedTahun] = useState<number | 'all'>('all');
+  const [selectedTahun, setSelectedTahun] = useState<number | 'all'>(activeTahunAnggaran);
   const [selectedJenis, setSelectedJenis] = useState<JenisPelaksanaan | 'all'>('all');
   const [selectedSkemaPembayaran, setSelectedSkemaPembayaran] = useState<SkemaPembayaran | 'all'>('all');
   const [selectedPencairan, setSelectedPencairan] = useState<StatusPencairan | 'all'>('all');
   const [selectedPic, setSelectedPic] = useState<string | 'all'>('all');
   const [selectedStatus, setSelectedStatus] = useState<PaketOverallStatus | 'all'>('all');
+
+  useEffect(() => {
+    setSelectedTahun(activeTahunAnggaran);
+    setSelectedKodeRekening('all');
+  }, [activeTahunAnggaran]);
   const [showRekeningStrip, setShowRekeningStrip] = useState(true);
   const [collapsedSubKegiatans, setCollapsedSubKegiatans] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -345,21 +361,156 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     ]
   );
 
-  const handleExportCsv = () => {
-    const csv = buildPekerjaanCsvContent(filteredList, todayIso, rekeningList);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `Pemantauan_Kegiatan_Pekerjaan_${todayIso}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    onNotify(`Rekap CSV (${filteredList.length} paket pekerjaan) berhasil diunduh.`);
+  const handleExportXlsx = async () => {
+    try {
+      const hasNonYearNonSubFilters =
+        selectedKodeRekening !== 'all' ||
+        selectedJenis !== 'all' ||
+        selectedSkemaPembayaran !== 'all' ||
+        selectedPencairan !== 'all' ||
+        selectedPic !== 'all' ||
+        selectedStatus !== 'all' ||
+        searchQuery.trim() !== '';
+
+      const subScopedRekening =
+        selectedSubKegiatan === 'all'
+          ? rekeningList
+          : allRekeningSummaries
+              .filter((s) =>
+                matchesSubKegiatanFilter(
+                  {
+                    key: s.subKegiatanGroupKey,
+                    label: s.subKegiatanLabel,
+                    prefix: s.subKegiatanPrefix,
+                  },
+                  selectedSubKegiatan
+                )
+              )
+              .map((s) => s.rekening);
+
+      const scopedRekeningForStats =
+        selectedTahun === 'all'
+          ? subScopedRekening
+          : subScopedRekening.filter((r) => r.tahunAnggaran === selectedTahun);
+
+      const includeAllScopedMasterRekening = !hasNonYearNonSubFilters;
+      const statsForExport = calculatePekerjaanStats(
+        filteredList,
+        todayIso,
+        includeAllScopedMasterRekening ? scopedRekeningForStats : rekeningList,
+        { includeAllMasterRekening: includeAllScopedMasterRekening }
+      );
+
+      const subScopedPaket =
+        selectedSubKegiatan === 'all'
+          ? paketList
+          : filterPaketPekerjaan(
+              paketList,
+              { subKegiatan: selectedSubKegiatan, subKegiatanList },
+              todayIso,
+              rekeningList
+            );
+
+      const tahunSummaries = summarizePaketByTahunAnggaran(
+        subScopedPaket,
+        todayIso,
+        subScopedRekening
+      );
+      const jenisSummaries = summarizePaketByJenis(
+        filteredList,
+        todayIso,
+        rekeningList
+      );
+      const rekeningPrintSummaries = summarizeRekeningAnggaran(
+        rekeningList,
+        filteredList,
+        todayIso,
+        subKegiatanList
+      ).filter(
+        (s) =>
+          (includeAllScopedMasterRekening || s.jumlahPaket > 0) &&
+          (selectedTahun === 'all' || s.rekening.tahunAnggaran === selectedTahun) &&
+          (selectedSubKegiatan === 'all' ||
+            matchesSubKegiatanFilter(
+              {
+                key: s.subKegiatanGroupKey,
+                label: s.subKegiatanLabel,
+                prefix: s.subKegiatanPrefix,
+              },
+              selectedSubKegiatan
+            )) &&
+          (selectedKodeRekening === 'all' ||
+            normalizeKodeRekening(s.rekening.kodeRekening) ===
+              normalizeKodeRekening(selectedKodeRekening))
+      );
+
+      const activeFilterLabels: string[] = [];
+      if (selectedSubKegiatan !== 'all') {
+        const matchedSub = subKegiatanFilterOptions.find(
+          (o) => o.key === selectedSubKegiatan
+        );
+        activeFilterLabels.push(
+          `Sub Kegiatan: ${matchedSub?.label || selectedSubKegiatan}`
+        );
+      }
+      if (selectedKodeRekening !== 'all') {
+        const matchedOpt = rekeningFilterOptions.find(
+          (o) => o.key === selectedKodeRekening
+        );
+        activeFilterLabels.push(
+          `Kode Rekening: ${matchedOpt?.kodeRekening || selectedKodeRekening}`
+        );
+      }
+      if (selectedTahun !== 'all') activeFilterLabels.push(`TA ${selectedTahun}`);
+      if (selectedJenis !== 'all') {
+        activeFilterLabels.push(`Pelaksanaan: ${selectedJenis}`);
+      }
+      if (selectedSkemaPembayaran !== 'all') {
+        activeFilterLabels.push(`Pembayaran: ${selectedSkemaPembayaran}`);
+      }
+      if (selectedPencairan !== 'all') {
+        activeFilterLabels.push(`Pencairan: ${selectedPencairan}`);
+      }
+      if (selectedStatus !== 'all') {
+        const statusLabelMap: Record<PaketOverallStatus, string> = {
+          belum_mulai: 'Belum Mulai',
+          sedang_berjalan: 'Sedang Berjalan',
+          terlambat: 'Terlambat',
+          selesai: 'Selesai',
+        };
+        activeFilterLabels.push(`Progres: ${statusLabelMap[selectedStatus]}`);
+      }
+      if (selectedPic !== 'all') activeFilterLabels.push(`PIC: ${selectedPic}`);
+      if (searchQuery.trim()) {
+        activeFilterLabels.push(`Kata Kunci: "${searchQuery.trim()}"`);
+      }
+
+      await exportPekerjaanRekapXlsx(
+        {
+          items: filteredList,
+          rekeningList,
+          pejabatConfig,
+          todayIso,
+          stats: statsForExport,
+          tahunSummaries,
+          rekeningSummaries: rekeningPrintSummaries,
+          jenisSummaries,
+          activeFilterLabels,
+          showTahunSummary: selectedTahun === 'all',
+          includeRingkasan: true,
+          includeTahapan: true,
+          includeTtd: true,
+        },
+        `Pemantauan_Kegiatan_Pekerjaan_${todayIso}.xlsx`
+      );
+      onNotify(
+        `Rekap XLSX (${filteredList.length} paket pekerjaan, F4 margin 1 cm) berhasil diunduh.`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Gagal mengekspor rekap ke XLSX.'
+      );
+    }
   };
 
   const handleConfirmDelete = async (paket: PaketPekerjaan) => {
@@ -432,17 +583,24 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
           )}
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportXlsx}
             disabled={filteredList.length === 0}
+            title="Unduh rekap pekerjaan format XLSX (F4, margin 1 cm)"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            <span>Ekspor CSV</span>
+            <span>Ekspor XLSX</span>
           </button>
           <button
             type="button"
             onClick={onOpenCreate}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap"
+            disabled={!canCreate}
+            title={
+              canCreate
+                ? 'Tambah paket kegiatan & pekerjaan baru'
+                : 'Mode arsip baca-saja aktif — beralih ke tahun berjalan atau buka kunci arsip untuk input baru'
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Paket Pekerjaan</span>
@@ -736,16 +894,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                             </div>
                             {item.isMakananMinuman && item.rincianUsage.length > 0 ? (
                               <div className="space-y-1 text-[10px] tabular-nums bg-amber-50/80 border border-amber-200 rounded-md px-2 py-1.5 text-amber-950">
-                                <div className="flex items-center justify-between gap-1 font-bold text-amber-900">
-                                  <span className="inline-flex items-center gap-1">
-                                    <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
-                                    <span>Rincian Kuota Mamin ({item.rincianUsage.length} item)</span>
-                                  </span>
-                                  {item.maminTotals.summaryLabel && (
-                                    <span className="font-semibold text-amber-800">
-                                      Total: {item.maminTotals.summaryLabel}
-                                    </span>
-                                  )}
+                                <div className="flex items-center gap-1 font-bold text-amber-900">
+                                  <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                                  <span>Rincian Kuota Mamin ({item.rincianUsage.length} item)</span>
                                 </div>
                                 <div className="space-y-0.5">
                                   {item.rincianUsage.map((u) => (
@@ -898,6 +1049,12 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
 
           <select
             aria-label="Filter tahun anggaran"
+            disabled={activeTahunAnggaran !== 'all'}
+            title={
+              activeTahunAnggaran !== 'all'
+                ? `Terkunci pada TA ${activeTahunAnggaran} sesuai pemilih Tahun Anggaran di bilah atas`
+                : 'Filter berdasarkan Tahun Anggaran'
+            }
             value={selectedTahun === 'all' ? 'all' : String(selectedTahun)}
             onChange={(e) => {
               const nextTa = e.target.value === 'all' ? 'all' : Number(e.target.value);
@@ -913,14 +1070,22 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                 }
               }
             }}
-            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="px-3 py-2 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-600 text-xs font-medium text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
-            <option value="all">Semua Tahun Anggaran</option>
-            {availableYears.map((yr) => (
-              <option key={yr} value={String(yr)}>
-                TA {yr}
+            {activeTahunAnggaran !== 'all' ? (
+              <option value={String(activeTahunAnggaran)}>
+                TA {activeTahunAnggaran} (Aktif)
               </option>
-            ))}
+            ) : (
+              <>
+                <option value="all">Semua Tahun Anggaran</option>
+                {availableYears.map((yr) => (
+                  <option key={yr} value={String(yr)}>
+                    TA {yr}
+                  </option>
+                ))}
+              </>
+            )}
           </select>
 
           <select

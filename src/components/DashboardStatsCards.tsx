@@ -18,6 +18,8 @@ interface DashboardStatsCardsProps {
   selectedTahap: TahapTindakLanjutId | 'selesai' | 'perlu_disposisi' | 'aktif' | 'all';
   onSelectTahap: (tahap: TahapTindakLanjutId | 'selesai' | 'perlu_disposisi' | 'aktif' | 'all') => void;
   onOpenTambahSurat: () => void;
+  activeTahunLabel?: string;
+  canCreate?: boolean;
 }
 
 export const DashboardStatsCards: React.FC<DashboardStatsCardsProps> = ({
@@ -25,6 +27,8 @@ export const DashboardStatsCards: React.FC<DashboardStatsCardsProps> = ({
   selectedTahap,
   onSelectTahap,
   onOpenTambahSurat,
+  activeTahunLabel,
+  canCreate = true,
 }) => {
   return (
     <div className="space-y-6">
@@ -33,9 +37,16 @@ export const DashboardStatsCards: React.FC<DashboardStatsCardsProps> = ({
       <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 rounded-2xl p-6 text-white shadow-sm border border-slate-800">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Sistem Informasi Persuratan, Agenda, dan Pemantauan
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                Sistem Informasi Persuratan, Agenda, dan Pemantauan
+              </h1>
+              {activeTahunLabel && (
+                <span className="px-2.5 py-0.5 rounded-md bg-blue-500/20 border border-blue-400/30 text-blue-200 text-xs font-bold whitespace-nowrap">
+                  {activeTahunLabel}
+                </span>
+              )}
+            </div>
             <p className="text-sm sm:text-base font-medium text-blue-200 mt-1">
               Tim Pengawasan dan Pengendalian Perumahan
             </p>
@@ -43,7 +54,13 @@ export const DashboardStatsCards: React.FC<DashboardStatsCardsProps> = ({
           <div className="flex items-center gap-3 shrink-0">
             <button
               onClick={onOpenTambahSurat}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl shadow-md transition-all flex items-center gap-2"
+              disabled={!canCreate}
+              title={
+                canCreate
+                  ? 'Registrasi surat masuk baru'
+                  : 'Mode arsip baca-saja aktif — beralih ke tahun berjalan atau buka kunci arsip untuk input baru'
+              }
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl shadow-md transition-all flex items-center gap-2"
             >
               <Inbox className="w-4 h-4" />
               <span>Registrasi Surat Masuk</span>

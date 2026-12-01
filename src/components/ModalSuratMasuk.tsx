@@ -2,12 +2,18 @@ import React, { useState, useEffect } from 'react';
 import { X, Upload, FileText, FileEdit, CheckCircle2, AlertCircle } from 'lucide-react';
 import { SuratMasuk, DokumenFile } from '../types';
 
+import {
+  TahunAnggaranFilter,
+  getDefaultInputDateForTahun,
+} from '../utils/tahunAnggaranLogic';
+
 interface ModalSuratMasukProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (suratData: Partial<SuratMasuk>) => void;
   currentPengunggah: string;
   initialSurat?: SuratMasuk | null;
+  defaultTahunAnggaran?: TahunAnggaranFilter;
 }
 
 export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
@@ -16,14 +22,16 @@ export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
   onSave,
   currentPengunggah,
   initialSurat = null,
+  defaultTahunAnggaran = 'all',
 }) => {
   const isEditing = Boolean(initialSurat);
   const todayStr = new Date().toISOString().split('T')[0];
+  const defaultNewDateStr = getDefaultInputDateForTahun(defaultTahunAnggaran, todayStr);
 
   const [nomorSurat, setNomorSurat] = useState(initialSurat?.nomorSurat || '');
-  const [tanggalSurat, setTanggalSurat] = useState(initialSurat?.tanggalSurat || todayStr);
+  const [tanggalSurat, setTanggalSurat] = useState(initialSurat?.tanggalSurat || defaultNewDateStr);
   const [tanggalDiterima, setTanggalDiterima] = useState(
-    initialSurat?.tanggalDiterima || initialSurat?.tanggalSurat || todayStr
+    initialSurat?.tanggalDiterima || initialSurat?.tanggalSurat || defaultNewDateStr
   );
   const [tanggalDiterimaTouched, setTanggalDiterimaTouched] = useState(Boolean(initialSurat));
   const [asalSurat, setAsalSurat] = useState(initialSurat?.asalSurat || '');
@@ -43,11 +51,15 @@ export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
   // Sync form fields whenever modal opens or target surat changes
   useEffect(() => {
     if (!isOpen) return;
+    const defDate = getDefaultInputDateForTahun(
+      defaultTahunAnggaran,
+      new Date().toISOString().split('T')[0]
+    );
     setIsReadingFile(false);
     if (initialSurat) {
       setNomorSurat(initialSurat.nomorSurat || '');
-      setTanggalSurat(initialSurat.tanggalSurat || todayStr);
-      setTanggalDiterima(initialSurat.tanggalDiterima || initialSurat.tanggalSurat || todayStr);
+      setTanggalSurat(initialSurat.tanggalSurat || defDate);
+      setTanggalDiterima(initialSurat.tanggalDiterima || initialSurat.tanggalSurat || defDate);
       setTanggalDiterimaTouched(true);
       setAsalSurat(initialSurat.asalSurat || '');
       setPerihal(initialSurat.perihal || '');
@@ -57,8 +69,8 @@ export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
       setErrorMessage('');
     } else {
       setNomorSurat('');
-      setTanggalSurat(todayStr);
-      setTanggalDiterima(todayStr);
+      setTanggalSurat(defDate);
+      setTanggalDiterima(defDate);
       setTanggalDiterimaTouched(false);
       setAsalSurat('');
       setPerihal('');
@@ -67,7 +79,7 @@ export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
       setFilePreviewData(null);
       setErrorMessage('');
     }
-  }, [isOpen, initialSurat?.id]);
+  }, [isOpen, initialSurat?.id, defaultTahunAnggaran]);
 
   if (!isOpen) return null;
 

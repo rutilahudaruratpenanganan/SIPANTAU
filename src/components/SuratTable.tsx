@@ -23,11 +23,17 @@ import {
   canCreateDisposisi,
   canDeleteSurat,
 } from '../utils/disposisiLogic';
+import {
+  TahunAnggaranFilter,
+  getSuratTahunAnggaran,
+  isSuratCarryOver,
+} from '../utils/tahunAnggaranLogic';
 
 interface SuratTableProps {
   suratList: SuratMasuk[];
   personelList: Personel[];
   currentRole: Role;
+  activeTahunAnggaran?: TahunAnggaranFilter;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   selectedTahap: TahapTindakLanjutId | 'selesai' | 'perlu_disposisi' | 'aktif' | 'all';
@@ -43,7 +49,7 @@ interface SuratTableProps {
   onOpenPdfViewer: (file: { nama: string; ukuran: string; tipe: string; tanggalUnggah: string; pengunggah: string; dataUrl?: string }) => void;
   onOpenLembarDisposisi: (surat: SuratMasuk) => void;
   onDeleteSurat: (surat: SuratMasuk) => void;
-  onExportCsv: () => void;
+  onExportXlsx: () => void;
   highlightedSuratId?: string | null;
 }
 
@@ -51,6 +57,7 @@ export const SuratTable: React.FC<SuratTableProps> = ({
   suratList,
   personelList,
   currentRole,
+  activeTahunAnggaran = 'all',
   searchQuery,
   onSearchChange,
   selectedTahap,
@@ -66,7 +73,7 @@ export const SuratTable: React.FC<SuratTableProps> = ({
   onOpenPdfViewer,
   onOpenLembarDisposisi,
   onDeleteSurat,
-  onExportCsv,
+  onExportXlsx,
   highlightedSuratId,
 }) => {
   useEffect(() => {
@@ -127,14 +134,15 @@ export const SuratTable: React.FC<SuratTableProps> = ({
               ))}
             </select>
 
-            {/* Export CSV */}
+            {/* Export XLSX */}
             <button
-              onClick={onExportCsv}
+              type="button"
+              onClick={onExportXlsx}
               className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1.5"
-              title="Unduh rekapitulasi data persuratan ke CSV"
+              title="Unduh rekapitulasi data persuratan ke XLSX (F4, margin 1 cm)"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Ekspor Data</span>
+              <Download className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Ekspor XLSX</span>
             </button>
 
           </div>
@@ -248,6 +256,14 @@ export const SuratTable: React.FC<SuratTableProps> = ({
                         <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                         <span>{item.tanggalSurat}</span>
                       </div>
+                      {isSuratCarryOver(item, activeTahunAnggaran) && (
+                        <span
+                          data-testid="badge-lintas-tahun"
+                          className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold"
+                        >
+                          Lintas TA {getSuratTahunAnggaran(item)}
+                        </span>
+                      )}
                     </td>
 
                     {/* Asal Surat */}

@@ -31,6 +31,11 @@ import {
   validateRescheduleInput,
 } from '../utils/agendaLogic';
 
+import {
+  TahunAnggaranFilter,
+  getDefaultInputDateForTahun,
+} from '../utils/tahunAnggaranLogic';
+
 interface ModalAgendaProps {
   isOpen: boolean;
   onClose: () => void;
@@ -38,6 +43,7 @@ interface ModalAgendaProps {
   initialDate?: string;
   initialJamMulai?: string;
   initialJamSelesai?: string;
+  defaultTahunAnggaran?: TahunAnggaranFilter;
   personelList: Personel[];
   currentUser: Personel;
   onSave: (payload: AgendaMutationPayload, editingId?: string) => Promise<void>;
@@ -72,6 +78,7 @@ export const ModalAgenda: React.FC<ModalAgendaProps> = ({
   initialDate,
   initialJamMulai,
   initialJamSelesai,
+  defaultTahunAnggaran = 'all',
   personelList,
   currentUser,
   onSave,
@@ -137,7 +144,8 @@ export const ModalAgenda: React.FC<ModalAgendaProps> = ({
         initialEvent.status === 'dibatalkan' ? initialEvent.alasanStatus || '' : ''
       );
     } else {
-      const defDate = initialDate || getTodayIso();
+      const defDate =
+        initialDate || getDefaultInputDateForTahun(defaultTahunAnggaran, getTodayIso());
       setJudul('');
       setKategori('Rapat Koordinasi');
       setTanggal(defDate);

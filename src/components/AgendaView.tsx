@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -42,6 +42,10 @@ import {
   parseIsoDateParts,
   timeToMinutes,
 } from '../utils/agendaLogic';
+import {
+  TahunAnggaranFilter,
+  getDefaultAnchorDateForTahun,
+} from '../utils/tahunAnggaranLogic';
 
 export type CalendarViewMode = 'bulan' | 'minggu' | 'hari' | 'jadwal' | 'rekap';
 
@@ -50,6 +54,8 @@ interface AgendaViewProps {
   personelList: Personel[];
   pejabatConfig: PejabatConfig;
   currentUser: Personel;
+  activeTahunAnggaran?: TahunAnggaranFilter;
+  canCreate?: boolean;
   onOpenCreate: (opts?: { date?: string; jamMulai?: string; jamSelesai?: string }) => void;
   onOpenEvent: (event: AgendaEvent) => void;
   onNotify?: (message: string) => void;
@@ -120,14 +126,25 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   personelList,
   pejabatConfig,
   currentUser,
+  activeTahunAnggaran = 'all',
+  canCreate = true,
   onOpenCreate,
   onOpenEvent,
   onNotify,
 }) => {
   const todayIso = useMemo(() => getLocalTodayIso(), []);
-  const [anchorIso, setAnchorIso] = useState<string>(todayIso);
-  const [miniMonthIso, setMiniMonthIso] = useState<string>(todayIso);
+  const defaultAnchorForTahun = useMemo(
+    () => getDefaultAnchorDateForTahun(activeTahunAnggaran, todayIso),
+    [activeTahunAnggaran, todayIso]
+  );
+  const [anchorIso, setAnchorIso] = useState<string>(defaultAnchorForTahun);
+  const [miniMonthIso, setMiniMonthIso] = useState<string>(defaultAnchorForTahun);
   const [viewMode, setViewMode] = useState<CalendarViewMode>('bulan');
+
+  useEffect(() => {
+    setAnchorIso(defaultAnchorForTahun);
+    setMiniMonthIso(defaultAnchorForTahun);
+  }, [defaultAnchorForTahun]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPersonel, setSelectedPersonel] = useState<string | 'all'>('all');
@@ -263,8 +280,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </button>
           <button
             type="button"
+            disabled={!canCreate}
             onClick={() => onOpenCreate({ date: anchorIso, jamMulai: '09:00', jamSelesai: '10:00' })}
-            className="lg:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-xs whitespace-nowrap"
+            className="lg:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Buat Agenda</span>
@@ -280,8 +298,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           {/* Primary Create Button */}
           <button
             type="button"
+            disabled={!canCreate}
             onClick={() => onOpenCreate({ date: anchorIso, jamMulai: '09:00', jamSelesai: '10:00' })}
-            className="hidden lg:flex w-full items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap"
+            className="hidden lg:flex w-full items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Buat Agenda Baru</span>

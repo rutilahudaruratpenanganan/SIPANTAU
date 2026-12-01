@@ -82,10 +82,16 @@ import {
   validateRekeningAnggaranInput,
 } from '../utils/pekerjaanLogic';
 
+import {
+  TahunAnggaranFilter,
+  getDefaultInputDateForTahun,
+} from '../utils/tahunAnggaranLogic';
+
 interface ModalPaketPekerjaanProps {
   isOpen: boolean;
   onClose: () => void;
   initialPaket: PaketPekerjaan | null;
+  defaultTahunAnggaran?: TahunAnggaranFilter;
   personelList: Personel[];
   rekeningList: RekeningAnggaran[];
   paketList?: PaketPekerjaan[];
@@ -101,6 +107,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   isOpen,
   onClose,
   initialPaket,
+  defaultTahunAnggaran = 'all',
   personelList,
   rekeningList,
   paketList = [],
@@ -328,13 +335,18 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       setHasCustomWorkflowEdit(true);
     } else {
       const today = getTodayLocalIso();
+      const targetTaStr =
+        typeof defaultTahunAnggaran === 'number'
+          ? String(defaultTahunAnggaran)
+          : today.slice(0, 4);
+      const defStartDate = getDefaultInputDateForTahun(defaultTahunAnggaran, today);
       setSelectedRekeningId('');
       setNamaKegiatan('');
       setSubKegiatan('');
       setPekerjaan('');
       setJenisPelaksanaan('Perorangan');
       setSkemaKontrak('');
-      setTahunAnggaranText(today.slice(0, 4));
+      setTahunAnggaranText(targetTaStr);
       setNilaiAnggaran(0);
       setNilaiAnggaranText('');
       setHps(undefined);
@@ -350,7 +362,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       setHargaPerPaxText('');
       setHargaRealisasi(undefined);
       setHargaRealisasiText('');
-      setTanggalMulai(today);
+      setTanggalMulai(defStartDate);
       setDurasiHariText('30');
       setSkemaPembayaran('Sekaligus');
       setTerminPencairan([]);
@@ -368,7 +380,11 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     setShowInlineNewRekening(false);
     setNewRekKode('');
     setNewRekUraian('');
-    setNewRekTahunText(String(new Date().getFullYear()));
+    setNewRekTahunText(
+      typeof defaultTahunAnggaran === 'number'
+        ? String(defaultTahunAnggaran)
+        : String(new Date().getFullYear())
+    );
     setNewRekPagu(0);
     setNewRekPaguText('');
     setNewRekHasManualPaguEdit(false);
@@ -385,7 +401,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     setIsSaving(false);
     setConfirmDelete(false);
     setIsDeleting(false);
-  }, [isOpen, initialPaket]);
+  }, [isOpen, initialPaket, defaultTahunAnggaran]);
 
   const effectiveRekeningList = useMemo(
     () =>
