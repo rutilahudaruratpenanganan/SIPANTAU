@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Users,
   FileText,
@@ -10,12 +10,13 @@ import {
   ChevronRight,
   LayoutDashboard,
   HardDriveDownload,
-  KeyRound,
   LogOut,
   UserCog,
   CalendarDays,
   BriefcaseBusiness,
   CalendarRange,
+  Inbox,
+  Clock,
 } from 'lucide-react';
 import { LoginAccount, NotifikasiDisposisi, Role, SuratMasuk } from '../types';
 import { canAccessBackup, canManagePersonel, isFullAccessRole } from '../utils/disposisiLogic';
@@ -24,6 +25,7 @@ import {
   TahunAnggaranFilter,
   getArchiveYearStatus,
 } from '../utils/tahunAnggaranLogic';
+import { pad2 } from '../utils/agendaLogic';
 
 export type NavTab =
   | 'dashboard'
@@ -47,6 +49,33 @@ export const NAV_TAB_LABELS: Record<NavTab, string> = {
   backup: 'Backup Arsip',
   akun: 'Akun Saya',
 };
+
+const SHORT_DAYS_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const SHORT_MONTHS_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agt',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+function formatLiveHeaderDateTime(): string {
+  const now = new Date();
+  const dayName = SHORT_DAYS_ID[now.getDay()];
+  const dayNum = now.getDate();
+  const monthName = SHORT_MONTHS_ID[now.getMonth()];
+  const year = now.getFullYear();
+  const hh = pad2(now.getHours());
+  const mm = pad2(now.getMinutes());
+  return `${dayName}, ${dayNum} ${monthName} ${year} · ${hh}:${mm} WIB`;
+}
 
 interface NavItemConfig {
   id: NavTab;
@@ -208,30 +237,41 @@ export const Navbar: React.FC<NavbarProps> = ({
       </nav>
 
       {/* Sidebar Account Footer */}
-      <div className="p-3 border-t border-slate-800 bg-slate-950/40 space-y-2 shrink-0">
-        <div className="flex items-center gap-2.5 px-1">
-          <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-              isFullAccessRole(currentRole)
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-            }`}
-          >
-            {isFullAccessRole(currentRole) ? (
-              <ShieldCheck className="w-4 h-4" />
-            ) : (
-              <UserCheck className="w-4 h-4" />
-            )}
-          </div>
-          <div className="min-w-0 leading-tight">
-            <div className="text-xs font-semibold text-slate-100 truncate">
-              {currentAccount.nama}
+      <div className="p-3 border-t border-slate-800 bg-slate-950/40 space-y-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            onChangeTab('akun');
+            if (mode === 'mobile') onCloseMobile();
+          }}
+          title="Buka halaman Akun Saya & Ubah Password"
+          className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800/80 transition-colors text-left"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                isFullAccessRole(currentRole)
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+              }`}
+            >
+              {isFullAccessRole(currentRole) ? (
+                <ShieldCheck className="w-4 h-4" />
+              ) : (
+                <UserCheck className="w-4 h-4" />
+              )}
             </div>
-            <div className="text-[10px] text-slate-400 truncate">
-              {currentAccount.displayRole}
+            <div className="min-w-0 leading-tight">
+              <div className="text-xs font-semibold text-slate-100 truncate">
+                {currentAccount.nama}
+              </div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {currentAccount.displayRole}
+              </div>
             </div>
           </div>
-        </div>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        </button>
 
         <button
           type="button"
@@ -283,10 +323,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 };
 
 interface TopUtilityBarProps {
-  currentRole: Role;
   currentAccount: LoginAccount;
   activeTab: NavTab;
-  onChangeTab: (tab: NavTab) => void;
   isSidebarCollapsed: boolean;
   onExpandSidebar: () => void;
   onOpenMobileSidebar: () => void;
@@ -294,7 +332,11 @@ interface TopUtilityBarProps {
   tahunOptions: number[];
   currentCalendarYear: number;
   onChangeTahun: (tahun: TahunAnggaranFilter) => void;
-  onLogout: () => void;
+  perluDisposisiCount: number;
+  sedangDiprosesCount: number;
+  todayAgendaCount: number;
+  onQuickFilterSurat: (mode: 'perlu_disposisi' | 'aktif') => void;
+  onQuickOpenAgenda: () => void;
   notifications: NotifikasiDisposisi[];
   unreadNotificationsCount: number;
   suratList: SuratMasuk[];
@@ -303,10 +345,8 @@ interface TopUtilityBarProps {
 }
 
 export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
-  currentRole,
   currentAccount,
   activeTab,
-  onChangeTab,
   isSidebarCollapsed,
   onExpandSidebar,
   onOpenMobileSidebar,
@@ -314,14 +354,26 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   tahunOptions,
   currentCalendarYear,
   onChangeTahun,
-  onLogout,
+  perluDisposisiCount,
+  sedangDiprosesCount,
+  todayAgendaCount,
+  onQuickFilterSurat,
+  onQuickOpenAgenda,
   notifications,
   unreadNotificationsCount,
   suratList,
   onClickNotification,
   onMarkAllNotificationsRead,
 }) => {
-  const [showUserDropdown, setShowUserDropdown] = React.useState(false);
+  const [liveDateTime, setLiveDateTime] = useState<string>(() => formatLiveHeaderDateTime());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setLiveDateTime(formatLiveHeaderDateTime());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const yearStatus = getArchiveYearStatus(activeTahun, currentCalendarYear);
   const activePageTitle = NAV_TAB_LABELS[activeTab];
 
@@ -329,7 +381,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
     <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 text-slate-800 shadow-2xs print:hidden">
       <div className="w-full h-full max-w-[2000px] mx-auto px-2.5 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left Zone: ">" Expand Navbar Button + Active View Context */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           {/* Mobile ">" Button to Open Left Sidebar Drawer */}
           <button
             type="button"
@@ -378,18 +430,79 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
             </span>
           </div>
 
-          {/* Active Section Title */}
-          <h2
-            className={`text-xs sm:text-sm font-bold text-slate-800 truncate ${
-              isSidebarCollapsed ? 'hidden sm:block' : 'hidden lg:block'
+          {/* Active Section Title + Quiet Institutional Context */}
+          <div
+            className={`items-center gap-2 min-w-0 ${
+              isSidebarCollapsed ? 'hidden sm:flex' : 'hidden lg:flex'
             }`}
           >
-            {activePageTitle}
-          </h2>
+            <h2 className="text-sm font-bold text-slate-900 truncate">
+              {activePageTitle}
+            </h2>
+            {!isSidebarCollapsed && (
+              <span className="hidden 2xl:inline text-xs text-slate-400 truncate">
+                · Tim Pengawasan &amp; Pengendalian Perumahan
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Right Zone: Fiscal Year Switcher, Notification Bell, Account Menu */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Right Zone: Live Clock, Interactive Quick-Jump Counters, Quick Action, TA Switcher, Notification Bell */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Live Date & WIB Clock */}
+          <div
+            data-testid="topbar-live-clock"
+            className="hidden lg:flex items-center gap-1.5 text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap pr-1"
+          >
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>{liveDateTime}</span>
+          </div>
+
+          {/* Interactive Operational Quick-Jump Controls */}
+          <div
+            data-testid="topbar-quick-pulse"
+            className="hidden xl:flex items-center gap-1 bg-slate-100/90 p-0.5 rounded-lg border border-slate-200 text-[11px]"
+          >
+            <button
+              type="button"
+              onClick={() => onQuickFilterSurat('perlu_disposisi')}
+              title="Lihat surat yang menunggu disposisi"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                perluDisposisiCount > 0
+                  ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200/80'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+              }`}
+            >
+              <Inbox
+                className={`w-3 h-3 shrink-0 ${
+                  perluDisposisiCount > 0 ? 'text-amber-600' : 'text-slate-400'
+                }`}
+              />
+              <span>{perluDisposisiCount} Perlu Disposisi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onQuickFilterSurat('aktif')}
+              title="Lihat surat yang sedang diproses"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium text-slate-700 hover:text-slate-950 hover:bg-white transition-colors whitespace-nowrap tabular-nums"
+            >
+              <FileText className="w-3 h-3 text-blue-600 shrink-0" />
+              <span>{sedangDiprosesCount} Diproses</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onQuickOpenAgenda}
+              title="Buka kalender agenda hari ini"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium text-slate-700 hover:text-slate-950 hover:bg-white transition-colors whitespace-nowrap tabular-nums"
+            >
+              <CalendarDays className="w-3 h-3 text-cyan-600 shrink-0" />
+              <span>{todayAgendaCount} Agenda Hari Ini</span>
+            </button>
+          </div>
+
+          {/* Global Fiscal Year Switcher */}
           <div className="relative flex items-center">
             <CalendarRange
               className={`w-3 h-3 sm:w-3.5 sm:h-3.5 absolute left-1.5 sm:left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${
@@ -447,92 +560,6 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
             onClickNotification={onClickNotification}
             onMarkAllRead={onMarkAllNotificationsRead}
           />
-
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowUserDropdown(!showUserDropdown)}
-              className="flex items-center gap-1 sm:gap-2 px-1.5 py-1 sm:px-2.5 sm:py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-left transition-colors text-xs"
-              title="Menu Akun & Ubah Password"
-              aria-label="Menu Akun Aktif"
-            >
-              <div
-                className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center font-bold text-xs ${
-                  isFullAccessRole(currentRole)
-                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                    : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                }`}
-              >
-                {isFullAccessRole(currentRole) ? (
-                  <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                ) : (
-                  <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                )}
-              </div>
-              <div className="hidden md:block leading-tight">
-                <div className="font-semibold text-slate-900 truncate max-w-[120px]">
-                  {currentAccount.nama}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  {currentAccount.displayRole}
-                </div>
-              </div>
-              <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500" />
-            </button>
-
-            {showUserDropdown && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setShowUserDropdown(false)}
-                />
-                <div className="absolute right-0 mt-2 w-68 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-2 text-xs text-slate-800">
-                  <div className="px-3.5 py-2.5 border-b border-slate-100">
-                    <div className="font-semibold text-slate-900 truncate">
-                      {currentAccount.nama}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                      {currentAccount.jabatan}
-                    </div>
-                    <span
-                      className={`inline-block mt-1.5 text-[10px] px-2 py-0.5 rounded font-semibold ${
-                        isFullAccessRole(currentRole)
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-blue-100 text-blue-900'
-                      }`}
-                    >
-                      {currentAccount.displayRole}
-                    </span>
-                  </div>
-
-                  <div className="p-1.5 space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChangeTab('akun');
-                        setShowUserDropdown(false);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-lg text-slate-700 hover:bg-slate-100 hover:text-slate-950 flex items-center gap-2 transition-colors font-medium"
-                    >
-                      <KeyRound className="w-4 h-4 text-sky-600 shrink-0" />
-                      <span>Akun Saya &amp; Ubah Password</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowUserDropdown(false);
-                        onLogout();
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-lg text-rose-700 hover:bg-rose-50 flex items-center gap-2 transition-colors font-medium"
-                    >
-                      <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
-                      <span>Keluar / Ganti Akun</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
         </div>
       </div>
     </header>

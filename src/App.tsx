@@ -77,6 +77,10 @@ import {
   filterNotificationsForAccount,
 } from './utils/notifikasiLogic';
 import {
+  getTodayActiveAndUpcomingAgendas,
+  pad2,
+} from './utils/agendaLogic';
+import {
   DEFAULT_INITIAL_PASSWORD,
   IDLE_TIMEOUT_MS,
   IDLE_WARNING_THRESHOLD_MS,
@@ -1619,6 +1623,17 @@ export default function App() {
 
   const dashboardStats = calculateDashboardStats(scopedSuratForDisplay, personelList);
 
+  const nowForHeader = new Date();
+  const todayIsoForHeader = `${nowForHeader.getFullYear()}-${pad2(
+    nowForHeader.getMonth() + 1
+  )}-${pad2(nowForHeader.getDate())}`;
+  const nowMinutesForHeader = nowForHeader.getHours() * 60 + nowForHeader.getMinutes();
+  const todayAgendaCount = getTodayActiveAndUpcomingAgendas(
+    scopedAgendaList,
+    todayIsoForHeader,
+    nowMinutesForHeader
+  ).filter((item) => item.status !== 'dibatalkan').length;
+
   if (!dbReady) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 font-sans">
@@ -1709,10 +1724,8 @@ export default function App() {
         }`}
       >
         <TopUtilityBar
-          currentRole={currentRole}
           currentAccount={loggedInAccount}
           activeTab={activeTab}
-          onChangeTab={setActiveTab}
           isSidebarCollapsed={isSidebarCollapsed}
           onExpandSidebar={() => handleToggleSidebarCollapsed(false)}
           onOpenMobileSidebar={() => setIsMobileNavOpen(true)}
@@ -1720,7 +1733,14 @@ export default function App() {
           tahunOptions={selectableTahunOptions}
           currentCalendarYear={currentCalendarYear}
           onChangeTahun={(yr) => handleChangeTahunAnggaran(yr)}
-          onLogout={() => handleLogout('manual')}
+          perluDisposisiCount={dashboardStats.totalPerluDisposisi}
+          sedangDiprosesCount={dashboardStats.totalAktif}
+          todayAgendaCount={todayAgendaCount}
+          onQuickFilterSurat={(mode) => {
+            setSelectedTahap(mode);
+            setActiveTab('surat');
+          }}
+          onQuickOpenAgenda={() => setActiveTab('agenda')}
           notifications={accountNotifications}
           unreadNotificationsCount={unreadNotificationsCount}
           suratList={suratList}
