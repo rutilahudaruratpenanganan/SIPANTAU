@@ -1,7 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { 
   Search, 
-  Filter, 
   FileText, 
   FileCheck, 
   Trash2, 
@@ -15,7 +14,9 @@ import {
   FileEdit,
   ArrowRight,
   Calendar,
-  Pencil
+  Pencil,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { SuratMasuk, Role, Personel, TahapTindakLanjutId } from '../types';
 import {
@@ -28,6 +29,12 @@ import {
   getSuratTahunAnggaran,
   isSuratCarryOver,
 } from '../utils/tahunAnggaranLogic';
+import {
+  SURAT_PAGE_SIZE,
+  buildPaginationNumbers,
+  getPageForItemId,
+  paginateItems,
+} from '../utils/paginationLogic';
 
 interface SuratTableProps {
   suratList: SuratMasuk[];
@@ -76,18 +83,60 @@ export const SuratTable: React.FC<SuratTableProps> = ({
   onExportXlsx,
   highlightedSuratId,
 }) => {
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const paginated = useMemo(
+    () => paginateItems(suratList, currentPage, SURAT_PAGE_SIZE),
+    [suratList, currentPage]
+  );
+
+  const pageNumbers = useMemo(
+    () => buildPaginationNumbers(paginated.currentPage, paginated.totalPages),
+    [paginated.currentPage, paginated.totalPages]
+  );
+
+  // Reset to page 1 when filter or fiscal year changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedTahap, selectedPersonel, selectedStatus, activeTahunAnggaran]);
+
+  // Clamp page if list shrinks (e.g., item deleted)
+  useEffect(() => {
+    if (paginated.currentPage !== currentPage) {
+      setCurrentPage(paginated.currentPage);
+    }
+  }, [paginated.currentPage, currentPage]);
+
+  // Jump to the page containing highlightedSuratId, then scroll smoothly
   useEffect(() => {
     if (!highlightedSuratId) return;
+    const targetPage = getPageForItemId(suratList, highlightedSuratId, SURAT_PAGE_SIZE);
+    if (targetPage !== null && targetPage !== currentPage) {
+      setCurrentPage(targetPage);
+      return;
+    }
     const row = document.querySelector<HTMLElement>(
       `tr[data-surat-id="${CSS.escape(highlightedSuratId)}"]`
     );
     if (row) {
       row.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [highlightedSuratId]);
+  }, [highlightedSuratId, suratList, currentPage]);
+
+  const handleChangePage = (nextPage: number) => {
+    const bounded = Math.min(Math.max(1, nextPage), paginated.totalPages);
+    setCurrentPage(bounded);
+    if (tableContainerRef.current) {
+      tableContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div
+      ref={tableContainerRef}
+      className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden scroll-mt-20"
+    >
       
       {/* Filtering Toolbar */}
       <div className="p-4 border-b border-slate-200 bg-slate-50/50 space-y-3">
@@ -216,7 +265,7 @@ export const SuratTable: React.FC<SuratTableProps> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 text-xs">
-            {suratList.length === 0 ? (
+            {paginated.items.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-12 text-center text-slate-500">
                   <div className="max-w-sm mx-auto space-y-2">
@@ -229,9 +278,9 @@ export const SuratTable: React.FC<SuratTableProps> = ({
                 </td>
               </tr>
             ) : (
-              suratList.map((item, index) => {
+              paginated.items.map((item, index) => {
                 const hasDisposisi = item.penerimaDisposisiNama && item.penerimaDisposisiNama.length > 0;
-
+                const rowNumber = paginated.startIndex + index;
                 const isHighlighted = highlightedSuratId === item.id;
 
                 return (
@@ -247,7 +296,7 @@ export const SuratTable: React.FC<SuratTableProps> = ({
                     
                     {/* Index */}
                     <td className="py-3.5 px-2.5 text-center font-mono font-medium text-slate-600">
-                      {index + 1}
+                      {rowNumber}
                     </td>
 
                     {/* Tanggal Surat */}
@@ -510,14 +559,88 @@ export const SuratTable: React.FC<SuratTableProps> = ({
         </table>
       </div>
 
-      {/* Table Footer info */}
-      <div className="p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex items-center justify-between">
-        <div>
-          Menampilkan <span className="font-semibold text-slate-700">{suratList.length}</span> surat terdata
+      {/* Table Footer & Pagination (10 surat per tampilan) */}
+      <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {paginated.totalItems === 0 ? (
+            <span>
+              Menampilkan <span className="font-semibold text-slate-800">0</span> surat terdata
+            </span>
+          ) : (
+            <span>
+              Menampilkan{' '}
+              <span className="font-semibold text-slate-800">
+                {paginated.startIndex}–{paginated.endIndex}
+              </span>{' '}
+              dari <span className="font-semibold text-slate-800">{paginated.totalItems}</span> surat
+            </span>
+          )}
+          <span className="text-slate-400 hidden sm:inline">·</span>
+          <span className="text-[11px] text-slate-500">
+            Maks. {SURAT_PAGE_SIZE} surat per halaman
+          </span>
         </div>
-        <div className="text-[11px] text-slate-400">
-          SIPANTAU-WASDAL · Format Disposisi & Pemantauan Tindak Lanjut
-        </div>
+
+        {paginated.totalPages > 1 ? (
+          <nav
+            aria-label="Navigasi halaman daftar surat"
+            data-testid="surat-pagination"
+            className="flex items-center gap-1 flex-wrap"
+          >
+            <button
+              type="button"
+              onClick={() => handleChangePage(paginated.currentPage - 1)}
+              disabled={paginated.currentPage <= 1}
+              aria-label="Halaman sebelumnya"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-100 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sebelumnya</span>
+            </button>
+
+            {pageNumbers.map((entry, idx) =>
+              entry === 'ellipsis' ? (
+                <span
+                  key={`ellipsis-${idx}`}
+                  className="px-2 py-1 text-slate-400 select-none"
+                  aria-hidden="true"
+                >
+                  ...
+                </span>
+              ) : (
+                <button
+                  key={entry}
+                  type="button"
+                  onClick={() => handleChangePage(entry)}
+                  aria-label={`Halaman ${entry}`}
+                  aria-current={entry === paginated.currentPage ? 'page' : undefined}
+                  className={`min-w-[30px] h-[30px] px-2 rounded-lg font-semibold border transition-colors ${
+                    entry === paginated.currentPage
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  {entry}
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleChangePage(paginated.currentPage + 1)}
+              disabled={paginated.currentPage >= paginated.totalPages}
+              aria-label="Halaman berikutnya"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-100 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            >
+              <span className="hidden sm:inline">Berikutnya</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </nav>
+        ) : (
+          <div className="text-[11px] text-slate-400">
+            SIPANTAU-WASDAL · Format Disposisi &amp; Pemantauan Tindak Lanjut
+          </div>
+        )}
       </div>
 
     </div>
