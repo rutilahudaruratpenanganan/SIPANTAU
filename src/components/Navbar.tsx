@@ -4,12 +4,10 @@ import {
   FileText,
   ShieldCheck,
   UserCheck,
-  Printer,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   LayoutDashboard,
-  HardDriveDownload,
   LogOut,
   UserCog,
   CalendarDays,
@@ -18,7 +16,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { LoginAccount, NotifikasiDisposisi, Role, SuratMasuk } from '../types';
-import { canAccessBackup, canManagePersonel, isFullAccessRole } from '../utils/disposisiLogic';
+import { canManagePersonel, isFullAccessRole } from '../utils/disposisiLogic';
 import { NotificationBell } from './NotificationBell';
 import {
   TahunAnggaranFilter,
@@ -32,8 +30,6 @@ export type NavTab =
   | 'agenda'
   | 'pekerjaan'
   | 'personel'
-  | 'rekap'
-  | 'backup'
   | 'akun';
 
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'sipantau_sidebar_collapsed_v1';
@@ -44,8 +40,6 @@ export const NAV_TAB_LABELS: Record<NavTab, string> = {
   agenda: 'Agenda Kegiatan',
   pekerjaan: 'Kegiatan & Pekerjaan',
   personel: 'Personel',
-  rekap: 'Cetak Rekap',
-  backup: 'Backup Arsip',
   akun: 'Akun Saya',
 };
 
@@ -144,21 +138,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             id: 'personel' as NavTab,
             label: 'Personel',
             icon: <Users className="w-4 h-4 text-amber-400 shrink-0" />,
-          },
-        ]
-      : []),
-    {
-      id: 'rekap',
-      label: 'Cetak Rekap',
-      icon: <Printer className="w-4 h-4 text-purple-400 shrink-0" />,
-    },
-    ...(canAccessBackup(currentRole)
-      ? [
-          {
-            id: 'backup' as NavTab,
-            label: 'Backup Arsip',
-            icon: <HardDriveDownload className="w-4 h-4 text-emerald-400 shrink-0" />,
-            accentActiveClass: 'bg-emerald-700/80 text-white font-semibold border border-emerald-500/40',
           },
         ]
       : []),

@@ -13,6 +13,7 @@ import {
   PaketPekerjaan,
   Personel,
   RekeningAnggaran,
+  SubKegiatanMaster,
   SuratMasuk,
   TahapTindakLanjutId,
 } from '../types';
@@ -20,6 +21,7 @@ import {
   DonutSegmentArc,
   computeDailyActivityForMonth,
   computeExecutiveSummary,
+  formatPersenId,
   formatRupiahCompact,
   getSelectableMonthOptions,
 } from '../utils/executiveSummaryLogic';
@@ -35,6 +37,7 @@ interface ExecutiveDashboardViewProps {
   agendaList: AgendaEvent[];
   paketList: PaketPekerjaan[];
   rekeningList: RekeningAnggaran[];
+  subKegiatanList?: SubKegiatanMaster[];
   personelList: Personel[];
   activeTahunAnggaran: TahunAnggaranFilter;
   activeTahunLabel: string;
@@ -105,6 +108,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   agendaList,
   paketList,
   rekeningList,
+  subKegiatanList = [],
   personelList,
   activeTahunAnggaran,
   activeTahunLabel,
@@ -122,10 +126,11 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         agendaList,
         paketList,
         rekeningList,
+        subKegiatanList,
         personelList,
         todayIso,
       }),
-    [suratList, agendaList, paketList, rekeningList, personelList, todayIso]
+    [suratList, agendaList, paketList, rekeningList, subKegiatanList, personelList, todayIso]
   );
 
   const monthOptionsInfo = useMemo(
@@ -523,14 +528,14 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                   {pekerjaan.rataRataProgres}%
                 </div>
                 <div className="text-xs text-slate-500">
-                  Rata-rata progres fisik ({pekerjaan.selesai}/{pekerjaan.totalPaket} paket selesai)
+                  Progres fisik ({pekerjaan.selesai}/{pekerjaan.totalPaket} paket · {pekerjaan.subKegiatanRingkasan.jumlahSubKegiatan} sub kegiatan)
                 </div>
               </div>
               <div className="text-right">
                 <div className="text-sm font-bold text-emerald-700 tabular-nums">
-                  {pekerjaan.persentaseCairDariPagu}%
+                  {formatPersenId(pekerjaan.subKegiatanRingkasan.persentaseCapaianTotal)}
                 </div>
-                <div className="text-[11px] text-slate-500">Cair vs Pagu</div>
+                <div className="text-[11px] text-slate-500">Capaian Sub Kegiatan</div>
               </div>
             </div>
 
@@ -557,7 +562,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                     : `${pekerjaan.jumlahRekeningUnik} kode rekening aktif`}
                 </span>
                 <span className="font-mono tabular-nums text-slate-600">
-                  Kontrak: {pekerjaan.persentaseKontrakDariPagu}%
+                  Kontrak: {formatPersenId(pekerjaan.subKegiatanRingkasan.persentaseKontrakTotal)}
                 </span>
               </div>
             </div>
@@ -565,10 +570,10 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
 
           <div className="pt-3 border-t border-slate-100 grid grid-cols-3 divide-x divide-slate-100 text-center">
             <div className="px-1.5 py-1 min-w-0">
-              <div className="text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap" title={formatRupiah(pekerjaan.totalAnggaran)}>
-                {formatRupiahCompact(pekerjaan.totalAnggaran)}
+              <div className="text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap" title={formatRupiah(pekerjaan.subKegiatanRingkasan.paguTotal)}>
+                {formatRupiahCompact(pekerjaan.subKegiatanRingkasan.paguTotal)}
               </div>
-              <div className="text-[11px] text-slate-500 truncate">Total Pagu</div>
+              <div className="text-[11px] text-slate-500 truncate">Pagu Sub Keg.</div>
             </div>
             <div className="px-1.5 py-1 min-w-0">
               <div className="text-sm font-bold text-blue-700 tabular-nums whitespace-nowrap" title={formatRupiah(pekerjaan.totalNilaiKontrak)}>
@@ -577,10 +582,10 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
               <div className="text-[11px] text-slate-500 truncate">Terkontrak</div>
             </div>
             <div className="px-1.5 py-1 min-w-0">
-              <div className="text-sm font-bold text-emerald-700 tabular-nums whitespace-nowrap" title={formatRupiah(pekerjaan.totalNilaiSudahCair)}>
-                {formatRupiahCompact(pekerjaan.totalNilaiSudahCair)}
+              <div className="text-sm font-bold text-emerald-700 tabular-nums whitespace-nowrap" title={formatRupiah(pekerjaan.subKegiatanRingkasan.totalSudahCair)}>
+                {formatRupiahCompact(pekerjaan.subKegiatanRingkasan.totalSudahCair)}
               </div>
-              <div className="text-[11px] text-slate-500 truncate">Sudah Cair</div>
+              <div className="text-[11px] text-slate-500 truncate">Capaian Cair</div>
             </div>
           </div>
         </article>
@@ -1206,6 +1211,192 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
             )}
           </div>
         </article>
+      </section>
+
+      {/* Row 4: Pagu Total & Capaian Per Sub Kegiatan */}
+      <section
+        data-testid="exec-subkegiatan-section"
+        aria-label="Ringkasan Pagu dan Capaian Sub Kegiatan"
+        className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4 min-w-0"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <BriefcaseBusiness className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>Pagu &amp; Persentase Capaian Sub Kegiatan</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Rekapitulasi pagu total Sub Kegiatan, pagu per Sub Kegiatan, realisasi pencairan, serta persentase capaian pada {activeTahunLabel}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('pekerjaan')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-900 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <span>Buka Kegiatan &amp; Pekerjaan</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* 4 Ringkasan Total Sub Kegiatan */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div
+            data-testid="exec-subkegiatan-pagu-total"
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 min-w-0"
+          >
+            <div className="text-[11px] font-medium text-slate-500">
+              Pagu Total Sub Kegiatan
+            </div>
+            <div className="text-base sm:text-lg font-bold text-slate-900 font-mono tabular-nums mt-1 truncate" title={formatRupiah(pekerjaan.subKegiatanRingkasan.paguTotal)}>
+              {formatRupiah(pekerjaan.subKegiatanRingkasan.paguTotal)}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+              {pekerjaan.subKegiatanRingkasan.jumlahSubKegiatan} Sub Kegiatan · {pekerjaan.jumlahRekeningUnik} Rekening
+            </div>
+          </div>
+
+          <div
+            data-testid="exec-subkegiatan-capaian-total"
+            className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 min-w-0"
+          >
+            <div className="text-[11px] font-medium text-emerald-800">
+              Persentase Capaian Total Sub Kegiatan
+            </div>
+            <div className="text-base sm:text-lg font-bold text-emerald-700 font-mono tabular-nums mt-1">
+              {formatPersenId(pekerjaan.subKegiatanRingkasan.persentaseCapaianTotal)}
+            </div>
+            <div className="text-[11px] text-emerald-800/80 font-mono tabular-nums mt-0.5 truncate" title={formatRupiah(pekerjaan.subKegiatanRingkasan.totalSudahCair)}>
+              Realisasi Cair: {formatRupiah(pekerjaan.subKegiatanRingkasan.totalSudahCair)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 min-w-0">
+            <div className="text-[11px] font-medium text-blue-800">
+              Total Nilai Terkontrak
+            </div>
+            <div className="text-base sm:text-lg font-bold text-blue-700 font-mono tabular-nums mt-1 truncate" title={formatRupiah(pekerjaan.subKegiatanRingkasan.totalNilaiKontrak)}>
+              {formatRupiah(pekerjaan.subKegiatanRingkasan.totalNilaiKontrak)}
+            </div>
+            <div className="text-[11px] text-blue-800/80 font-mono tabular-nums mt-0.5">
+              {formatPersenId(pekerjaan.subKegiatanRingkasan.persentaseKontrakTotal)} dari Pagu Total
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 min-w-0">
+            <div className="text-[11px] font-medium text-slate-500">
+              Sisa Pagu Sub Kegiatan
+            </div>
+            <div className={`text-base sm:text-lg font-bold font-mono tabular-nums mt-1 truncate ${pekerjaan.subKegiatanRingkasan.sisaPagu < 0 ? 'text-rose-700' : 'text-slate-900'}`} title={formatRupiah(pekerjaan.subKegiatanRingkasan.sisaPagu)}>
+              {pekerjaan.subKegiatanRingkasan.sisaPagu < 0 ? '-' : ''}
+              {formatRupiah(Math.abs(pekerjaan.subKegiatanRingkasan.sisaPagu))}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+              Rata-rata fisik: {pekerjaan.rataRataProgres}% ({pekerjaan.selesai}/{pekerjaan.totalPaket} selesai)
+            </div>
+          </div>
+        </div>
+
+        {/* Tabel Pagu & Capaian Per Sub Kegiatan */}
+        {pekerjaan.subKegiatanRingkasan.items.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3">
+            Belum ada data Sub Kegiatan atau Kode Rekening pada cakupan {activeTahunLabel}.
+          </p>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table
+              data-testid="exec-subkegiatan-table"
+              className="w-full text-left border-collapse text-xs min-w-[760px]"
+            >
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
+                  <th className="py-2.5 px-3 w-36">Kode</th>
+                  <th className="py-2.5 px-3">Sub Kegiatan</th>
+                  <th className="py-2.5 px-3 text-right">Pagu Sub Kegiatan</th>
+                  <th className="py-2.5 px-3 text-right">Realisasi / Cair</th>
+                  <th className="py-2.5 px-3 w-44">Capaian (%)</th>
+                  <th className="py-2.5 px-3 text-right">Sisa Pagu</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pekerjaan.subKegiatanRingkasan.items.map((item) => {
+                  const barPct = Math.min(100, Math.max(0, item.persentaseCapaian));
+                  const barColor =
+                    item.persentaseCapaian >= 80
+                      ? 'bg-emerald-600'
+                      : item.persentaseCapaian >= 40
+                      ? 'bg-blue-600'
+                      : 'bg-amber-500';
+                  return (
+                    <tr key={item.groupKey} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 px-3 align-top font-mono text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                        {item.kodeSubKegiatan || '-'}
+                      </td>
+                      <td className="py-3 px-3 align-top">
+                        <div className="font-semibold text-slate-900 leading-snug">
+                          {item.namaSubKegiatan}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          {item.jumlahRekening} kode rekening · {item.jumlahPaket} kegiatan ({item.paketSelesai} selesai · fisik {item.rataRataProgresFisik}%)
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 align-top text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatRupiah(item.paguTotal)}
+                      </td>
+                      <td className="py-3 px-3 align-top text-right font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-semibold text-emerald-700">
+                          {formatRupiah(item.totalSudahCair)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Kontrak: {formatRupiahCompact(item.totalNilaiKontrak)} ({formatPersenId(item.persentaseKontrak)})
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 align-top">
+                        <div className="flex items-center justify-between gap-2 font-mono font-bold text-slate-900 tabular-nums">
+                          <span>{formatPersenId(item.persentaseCapaian)}</span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden mt-1.5">
+                          <div
+                            className={`${barColor} h-full rounded-full transition-all`}
+                            style={{ width: `${barPct}%` }}
+                          />
+                        </div>
+                      </td>
+                      <td
+                        className={`py-3 px-3 align-top text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                          item.sisaPagu < 0 ? 'text-rose-700' : 'text-slate-700'
+                        }`}
+                      >
+                        {item.sisaPagu < 0 ? '-' : ''}
+                        {formatRupiah(Math.abs(item.sisaPagu))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-900 text-white font-semibold">
+                  <td className="py-2.5 px-3 text-[11px] uppercase tracking-wide" colSpan={2}>
+                    Total Keseluruhan Sub Kegiatan ({pekerjaan.subKegiatanRingkasan.jumlahSubKegiatan})
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                    {formatRupiah(pekerjaan.subKegiatanRingkasan.paguTotal)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-emerald-300">
+                    {formatRupiah(pekerjaan.subKegiatanRingkasan.totalSudahCair)}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap text-emerald-300">
+                    {formatPersenId(pekerjaan.subKegiatanRingkasan.persentaseCapaianTotal)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                    {pekerjaan.subKegiatanRingkasan.sisaPagu < 0 ? '-' : ''}
+                    {formatRupiah(Math.abs(pekerjaan.subKegiatanRingkasan.sisaPagu))}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

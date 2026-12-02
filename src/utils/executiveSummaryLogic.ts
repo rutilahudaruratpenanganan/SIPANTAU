@@ -4,6 +4,7 @@ import type {
   PaketPekerjaan,
   Personel,
   RekeningAnggaran,
+  SubKegiatanMaster,
   SuratMasuk,
   TahapTindakLanjutId,
 } from '../types/index.ts';
@@ -17,10 +18,15 @@ import {
 } from './agendaLogic.ts';
 import type { TahunAnggaranFilter } from './tahunAnggaranLogic.ts';
 import {
+  buildPaketSubKegiatanLookup,
   calculatePekerjaanStats,
   computePaketProgress,
+  extractSubKegiatanPrefix,
   PaketOverallStatus,
+  resolvePaketPaguInfo,
+  resolvePaketSubKegiatanMeta,
   summarizePaketByJenis,
+  summarizeRekeningAnggaran,
   summarizeTerminPencairan,
   JenisPelaksanaanSummary,
 } from './pekerjaanLogic.ts';
@@ -112,6 +118,35 @@ export interface MonthlyDailyActivitySummary {
   maxDailyValue: number;
 }
 
+export interface SubKegiatanCapaianItem {
+  groupKey: string;
+  kodeSubKegiatan?: string;
+  namaSubKegiatan: string;
+  jumlahRekening: number;
+  jumlahPaket: number;
+  paketSelesai: number;
+  paguTotal: number;
+  totalNilaiKontrak: number;
+  totalSudahCair: number;
+  sisaPagu: number;
+  sisaKontrak: number;
+  persentaseCapaian: number;
+  persentaseKontrak: number;
+  rataRataProgresFisik: number;
+}
+
+export interface SubKegiatanRingkasanTotal {
+  jumlahSubKegiatan: number;
+  paguTotal: number;
+  totalNilaiKontrak: number;
+  totalSudahCair: number;
+  sisaPagu: number;
+  sisaKontrak: number;
+  persentaseCapaianTotal: number;
+  persentaseKontrakTotal: number;
+  items: SubKegiatanCapaianItem[];
+}
+
 export interface ExecutiveSummaryData {
   persuratan: {
     total: number;
@@ -166,6 +201,7 @@ export interface ExecutiveSummaryData {
     byJenis: JenisPelaksanaanSummary[];
     statusDonutSegments: DonutSegmentArc[];
     paketHighlights: PaketHighlightItem[];
+    subKegiatanRingkasan: SubKegiatanRingkasanTotal;
   };
   monthlyActivity: MonthlyActivityPoint[];
   maxMonthlyValue: number;
@@ -252,6 +288,193 @@ export function formatRupiahCompact(amount: number): string {
   return `${sign}Rp ${abs.toLocaleString('id-ID')}`;
 }
 
+export function formatPersenId(value: number, decimals = 2): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return `${safe.toLocaleString('id-ID', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}%`;
+}
+
+function roundPersen2(numerator: number, denominator: number): number {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) {
+    return 0;
+  }
+  return Math.round((numerator / denominator) * 10_000) / 100;
+}
+
+export function computeSubKegiatanRingkasan(params: {
+  paketList: PaketPekerjaan[];
+  rekeningList: RekeningAnggaran[];
+  subKegiatanList?: SubKegiatanMaster[];
+  todayIso: string;
+}): SubKegiatanRingkasanTotal {
+  const { paketList, rekeningList, subKegiatanList = [], todayIso } = params;
+
+  const rekSummaries = summarizeRekeningAnggaran(
+    rekeningList,
+    paketList,
+    todayIso,
+    subKegiatanList
+  );
+  const subLookup = buildPaketSubKegiatanLookup(
+    paketList,
+    rekeningList,
+    subKegiatanList,
+    todayIso
+  );
+
+  interface Bucket {
+    groupKey: string;
+    kodeSubKegiatan?: string;
+    namaSubKegiatan: string;
+    jumlahRekening: number;
+    jumlahPaket: number;
+    paketSelesai: number;
+    paguTotal: number;
+    totalNilaiKontrak: number;
+    totalSudahCair: number;
+    sumFisikPct: number;
+  }
+
+  const bucketMap = new Map<string, Bucket>();
+  const rekIdToGroupKey = new Map<string, string>();
+  const seenUnlinkedPaguKeys = new Set<string>();
+  const masterKodeByGroupKey = new Map<string, string>();
+
+  for (const m of subKegiatanList) {
+    const cleanNama = (m.nama || '').trim();
+    const cleanKode = (m.kodeSubKegiatan || '').trim();
+    if (cleanNama && cleanKode) {
+      masterKodeByGroupKey.set(`name:${cleanNama.toLowerCase()}`, cleanKode);
+    }
+  }
+
+  const ensureBucket = (
+    groupKey: string,
+    namaSubKegiatan: string,
+    kodeSubKegiatan?: string
+  ): Bucket => {
+    const resolvedKode = kodeSubKegiatan || masterKodeByGroupKey.get(groupKey);
+    const existing = bucketMap.get(groupKey);
+    if (existing) {
+      if (!existing.kodeSubKegiatan && resolvedKode) {
+        existing.kodeSubKegiatan = resolvedKode;
+      }
+      return existing;
+    }
+    const created: Bucket = {
+      groupKey,
+      kodeSubKegiatan: resolvedKode,
+      namaSubKegiatan,
+      jumlahRekening: 0,
+      jumlahPaket: 0,
+      paketSelesai: 0,
+      paguTotal: 0,
+      totalNilaiKontrak: 0,
+      totalSudahCair: 0,
+      sumFisikPct: 0,
+    };
+    bucketMap.set(groupKey, created);
+    return created;
+  };
+
+  for (const rs of rekSummaries) {
+    const bucket = ensureBucket(
+      rs.subKegiatanGroupKey,
+      rs.subKegiatanLabel,
+      rs.subKegiatanPrefix
+    );
+    bucket.jumlahRekening += 1;
+    bucket.paguTotal += Number.isFinite(rs.rekening.paguAnggaran) ? rs.rekening.paguAnggaran : 0;
+    bucket.totalNilaiKontrak += rs.totalNilaiKontrak;
+    bucket.totalSudahCair += rs.totalSudahCair;
+    rekIdToGroupKey.set(rs.rekening.id, rs.subKegiatanGroupKey);
+  }
+
+  for (const pkt of paketList) {
+    const paguInfo = resolvePaketPaguInfo(pkt, rekeningList);
+    const progress = computePaketProgress(pkt, todayIso);
+
+    if (paguInfo.rekening && rekIdToGroupKey.has(paguInfo.rekening.id)) {
+      const groupKey = rekIdToGroupKey.get(paguInfo.rekening.id)!;
+      const bucket = bucketMap.get(groupKey)!;
+      bucket.jumlahPaket += 1;
+      bucket.sumFisikPct += progress.persentase;
+      if (progress.overallStatus === 'selesai') {
+        bucket.paketSelesai += 1;
+      }
+      continue;
+    }
+
+    // Fallback for packets without a matching master RekeningAnggaran
+    const meta = resolvePaketSubKegiatanMeta(pkt, rekeningList, subLookup);
+    const cleanKode =
+      meta.prefix || extractSubKegiatanPrefix(paguInfo.kodeRekening || pkt.kodeRekening) || undefined;
+    const bucket = ensureBucket(meta.key, meta.label, cleanKode);
+
+    if (!seenUnlinkedPaguKeys.has(paguInfo.dedupeKey)) {
+      seenUnlinkedPaguKeys.add(paguInfo.dedupeKey);
+      bucket.paguTotal += Number.isFinite(paguInfo.paguAnggaran) ? paguInfo.paguAnggaran : 0;
+    }
+
+    const kontrakVal =
+      typeof pkt.nilaiKontrak === 'number' && Number.isFinite(pkt.nilaiKontrak)
+        ? pkt.nilaiKontrak
+        : 0;
+    bucket.totalNilaiKontrak += kontrakVal;
+    bucket.totalSudahCair += summarizeTerminPencairan(pkt).totalNilaiCair;
+    bucket.jumlahPaket += 1;
+    bucket.sumFisikPct += progress.persentase;
+    if (progress.overallStatus === 'selesai') {
+      bucket.paketSelesai += 1;
+    }
+  }
+
+  const items: SubKegiatanCapaianItem[] = Array.from(bucketMap.values())
+    .sort((a, b) => {
+      if (a.groupKey === '__unassigned__' && b.groupKey !== '__unassigned__') return 1;
+      if (b.groupKey === '__unassigned__' && a.groupKey !== '__unassigned__') return -1;
+      const keyA = a.kodeSubKegiatan || a.namaSubKegiatan;
+      const keyB = b.kodeSubKegiatan || b.namaSubKegiatan;
+      const cmp = keyA.localeCompare(keyB, 'id-ID');
+      if (cmp !== 0) return cmp;
+      return a.namaSubKegiatan.localeCompare(b.namaSubKegiatan, 'id-ID');
+    })
+    .map((b) => ({
+      groupKey: b.groupKey,
+      kodeSubKegiatan: b.kodeSubKegiatan,
+      namaSubKegiatan: b.namaSubKegiatan,
+      jumlahRekening: b.jumlahRekening,
+      jumlahPaket: b.jumlahPaket,
+      paketSelesai: b.paketSelesai,
+      paguTotal: b.paguTotal,
+      totalNilaiKontrak: b.totalNilaiKontrak,
+      totalSudahCair: b.totalSudahCair,
+      sisaPagu: b.paguTotal - b.totalSudahCair,
+      sisaKontrak: b.paguTotal - b.totalNilaiKontrak,
+      persentaseCapaian: roundPersen2(b.totalSudahCair, b.paguTotal),
+      persentaseKontrak: roundPersen2(b.totalNilaiKontrak, b.paguTotal),
+      rataRataProgresFisik: b.jumlahPaket > 0 ? Math.round(b.sumFisikPct / b.jumlahPaket) : 0,
+    }));
+
+  const paguTotal = items.reduce((acc, it) => acc + it.paguTotal, 0);
+  const totalNilaiKontrak = items.reduce((acc, it) => acc + it.totalNilaiKontrak, 0);
+  const totalSudahCair = items.reduce((acc, it) => acc + it.totalSudahCair, 0);
+
+  return {
+    jumlahSubKegiatan: items.length,
+    paguTotal,
+    totalNilaiKontrak,
+    totalSudahCair,
+    sisaPagu: paguTotal - totalSudahCair,
+    sisaKontrak: paguTotal - totalNilaiKontrak,
+    persentaseCapaianTotal: roundPersen2(totalSudahCair, paguTotal),
+    persentaseKontrakTotal: roundPersen2(totalNilaiKontrak, paguTotal),
+    items,
+  };
+}
+
 export function buildDonutArcs(
   segments: DonutSegmentInput[],
   radius = 44
@@ -291,6 +514,7 @@ export function computeExecutiveSummary(params: {
   agendaList: AgendaEvent[];
   paketList: PaketPekerjaan[];
   rekeningList: RekeningAnggaran[];
+  subKegiatanList?: SubKegiatanMaster[];
   personelList: Personel[];
   todayIso: string;
 }): ExecutiveSummaryData {
@@ -299,6 +523,7 @@ export function computeExecutiveSummary(params: {
     agendaList,
     paketList,
     rekeningList,
+    subKegiatanList = [],
     personelList,
     todayIso,
   } = params;
@@ -472,6 +697,12 @@ export function computeExecutiveSummary(params: {
     includeAllMasterRekening: rekeningList.length > 0,
   });
   const byJenis = summarizePaketByJenis(paketList, todayIso, rekeningList);
+  const subKegiatanRingkasan = computeSubKegiatanRingkasan({
+    paketList,
+    rekeningList,
+    subKegiatanList,
+    todayIso,
+  });
 
   const persentasePaketSelesai =
     pekerjaanStats.totalPaket > 0
@@ -630,6 +861,7 @@ export function computeExecutiveSummary(params: {
       byJenis,
       statusDonutSegments: pekerjaanStatusDonut,
       paketHighlights,
+      subKegiatanRingkasan,
     },
     monthlyActivity,
     maxMonthlyValue,

@@ -87,7 +87,17 @@ import {
   isSessionIdleExpired,
   parseStoredTimestamp,
 } from './utils/authLogic';
-import { CheckCircle2, Clock, Archive, History, Lock, Unlock } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  Archive,
+  History,
+  Lock,
+  Unlock,
+  FileText,
+  Printer,
+  HardDriveDownload,
+} from 'lucide-react';
 import {
   AgendaMutationPayload,
   AgendaReschedulePayload,
@@ -256,6 +266,7 @@ export default function App() {
 
   // Active navigation tab & collapsible left sidebar state
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [suratSubTab, setSuratSubTab] = useState<'daftar' | 'rekap' | 'backup'>('daftar');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
@@ -307,8 +318,8 @@ export default function App() {
 
   // Guard backup & personel tabs/modals strictly for full-access roles (ketua_tim & administrator)
   useEffect(() => {
-    if (!canAccessBackup(currentRole) && activeTab === 'backup') {
-      setActiveTab('dashboard');
+    if (!canAccessBackup(currentRole) && suratSubTab === 'backup') {
+      setSuratSubTab('daftar');
     }
     if (!canManagePersonel(currentRole)) {
       if (activeTab === 'personel') {
@@ -318,7 +329,7 @@ export default function App() {
         setIsModalPersonelOpen(false);
       }
     }
-  }, [currentRole, activeTab, isModalPersonelOpen]);
+  }, [currentRole, activeTab, suratSubTab, isModalPersonelOpen]);
 
   const [isModalPdfViewerOpen, setIsModalPdfViewerOpen] = useState(false);
   const [selectedFileForViewer, setSelectedFileForViewer] = useState<DokumenFile | null>(null);
@@ -726,6 +737,7 @@ export default function App() {
     setSelectedTahap('all');
     setSelectedPersonel('all');
     setSelectedStatus('all');
+    setSuratSubTab('daftar');
     setActiveTab('surat');
     setHighlightedSuratId(targetSurat.id);
     setSelectedSuratForTindakLanjutId(targetSurat.id);
@@ -1106,6 +1118,7 @@ export default function App() {
     setSessionNotice(null);
     setIdleWarningSeconds(null);
     setLoggedInAccountId(account.id);
+    setSuratSubTab('daftar');
     setActiveTab('dashboard');
     showToast(
       `Selamat datang, ${account.nama} (${account.displayRole}) · ${formatTahunAnggaranLabel(
@@ -1124,6 +1137,7 @@ export default function App() {
     }
     setIdleWarningSeconds(null);
     setLoggedInAccountId('');
+    setSuratSubTab('daftar');
     setActiveTab('dashboard');
     setIsModalPersonelOpen(false);
     setIsModalSuratMasukOpen(false);
@@ -1827,18 +1841,23 @@ export default function App() {
               agendaList={scopedAgendaList}
               paketList={scopedPaketList}
               rekeningList={scopedRekeningList}
+              subKegiatanList={subKegiatanList}
               personelList={personelList}
               activeTahunAnggaran={activeTahunAnggaran}
               activeTahunLabel={formatTahunAnggaranLabel(
                 activeTahunAnggaran,
                 currentCalendarYear
               )}
-              onNavigateTab={(tab) => setActiveTab(tab)}
+              onNavigateTab={(tab) => {
+                if (tab === 'surat') setSuratSubTab('daftar');
+                setActiveTab(tab);
+              }}
               onOpenSuratWithFilter={({ tahap, personel }) => {
                 setSearchQuery('');
                 setSelectedStatus('all');
                 setSelectedTahap(tahap ?? 'all');
                 setSelectedPersonel(personel ?? 'all');
+                setSuratSubTab('daftar');
                 setActiveTab('surat');
               }}
               onOpenAgendaEvent={(ev) => {
@@ -1854,10 +1873,68 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 2: DAFTAR SURAT & DISPOSISI */}
+        {/* VIEW 2: DAFTAR SURAT & DISPOSISI (+ CETAK REKAP & BACKUP ARSIP) */}
         {activeTab === 'surat' && (
           <div className="space-y-6">
-            <DashboardStatsCards
+            {/* Sub-Menu Navigasi Persuratan */}
+            <div
+              data-testid="surat-subnav"
+              role="tablist"
+              aria-label="Submenu Daftar Surat & Disposisi"
+              className="bg-white border border-slate-200 rounded-xl p-1.5 inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={suratSubTab === 'daftar'}
+                data-testid="surat-subtab-daftar"
+                onClick={() => setSuratSubTab('daftar')}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  suratSubTab === 'daftar'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Daftar Surat &amp; Disposisi</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={suratSubTab === 'rekap'}
+                data-testid="surat-subtab-rekap"
+                onClick={() => setSuratSubTab('rekap')}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  suratSubTab === 'rekap'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak Rekap</span>
+              </button>
+              {canAccessBackup(currentRole) && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={suratSubTab === 'backup'}
+                  data-testid="surat-subtab-backup"
+                  onClick={() => setSuratSubTab('backup')}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    suratSubTab === 'backup'
+                      ? 'bg-emerald-700 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <HardDriveDownload className="w-3.5 h-3.5" />
+                  <span>Backup Arsip</span>
+                </button>
+              )}
+            </div>
+
+            {suratSubTab === 'daftar' && (
+              <>
+                <DashboardStatsCards
               stats={dashboardStats}
               selectedTahap={selectedTahap}
               onSelectTahap={(tahap) => {
@@ -1970,6 +2047,36 @@ export default function App() {
                 highlightedSuratId={highlightedSuratId}
               />
             </div>
+              </>
+            )}
+
+            {suratSubTab === 'rekap' && (
+              <RekapView
+                suratList={scopedSuratForDisplay}
+                pejabatConfig={pejabatConfig}
+                activeTahunAnggaran={activeTahunAnggaran}
+                onNotify={showToast}
+                onOpenPdfViewer={(f) => {
+                  setSelectedFileForViewer(f);
+                  setIsModalPdfViewerOpen(true);
+                }}
+              />
+            )}
+
+            {suratSubTab === 'backup' && canAccessBackup(currentRole) && (
+              <BackupView
+                suratList={scopedSuratForDisplay}
+                pejabatConfig={pejabatConfig}
+                currentRole={currentRole}
+                currentUser={currentUser}
+                resolvePdfDataUrl={(file) => resolvePdfDataUrlForBackup(file)}
+                onOpenDetail={(s) => {
+                  setSelectedSuratForTindakLanjutId(s.id);
+                  setIsModalTindakLanjutOpen(true);
+                }}
+                onNotify={showToast}
+              />
+            )}
           </div>
         )}
 
@@ -2080,37 +2187,7 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 4: REKAPITULASI RESMI & PRINT */}
-        {activeTab === 'rekap' && (
-          <RekapView
-            suratList={scopedSuratForDisplay}
-            pejabatConfig={pejabatConfig}
-            activeTahunAnggaran={activeTahunAnggaran}
-            onNotify={showToast}
-            onOpenPdfViewer={(f) => {
-              setSelectedFileForViewer(f);
-              setIsModalPdfViewerOpen(true);
-            }}
-          />
-        )}
-
-        {/* VIEW 5: BACKUP ARSIP SURAT SELESAI (KHUSUS AKUN PENDISPOSISI) */}
-        {activeTab === 'backup' && canAccessBackup(currentRole) && (
-          <BackupView
-            suratList={scopedSuratForDisplay}
-            pejabatConfig={pejabatConfig}
-            currentRole={currentRole}
-            currentUser={currentUser}
-            resolvePdfDataUrl={(file) => resolvePdfDataUrlForBackup(file)}
-            onOpenDetail={(s) => {
-              setSelectedSuratForTindakLanjutId(s.id);
-              setIsModalTindakLanjutOpen(true);
-            }}
-            onNotify={showToast}
-          />
-        )}
-
-        {/* VIEW 6: AKUN SAYA & UBAH PASSWORD */}
+        {/* VIEW 4: AKUN SAYA & UBAH PASSWORD */}
         {activeTab === 'akun' && (
           <AkunView
             currentAccount={loggedInAccount}

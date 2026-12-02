@@ -4,6 +4,7 @@ import {
   buildDonutArcs,
   computeDailyActivityForMonth,
   computeExecutiveSummary,
+  formatPersenId,
   formatRupiahCompact,
   getSelectableMonthOptions,
 } from './executiveSummaryLogic.ts';
@@ -12,6 +13,7 @@ import type {
   PaketPekerjaan,
   Personel,
   RekeningAnggaran,
+  SubKegiatanMaster,
   SuratMasuk,
 } from '../types/index.ts';
 
@@ -344,4 +346,165 @@ test('getSelectableMonthOptions and computeDailyActivityForMonth compute accurat
   assert.equal(novDaily.days[15].suratCount, 1); // 2026-11-16
   assert.equal(novDaily.days[19].agendaCount, 1); // 2026-11-20
   assert.equal(novDaily.days[28].suratCount, 1); // 2026-11-29
+});
+
+test('computeSubKegiatanRingkasan calculates pagu total, pagu per sub kegiatan, and 2-decimal capaian percentages accurately', () => {
+  const subMaster: SubKegiatanMaster[] = [
+    {
+      id: 'sub1',
+      kodeSubKegiatan: '1.04.02.2.05.01',
+      nama: 'Fasilitasi Pengelolaan Kelembagaan dan Pemilik/Penghuni Rumah Susun',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'sub2',
+      kodeSubKegiatan: '1.04.02.2.05.02',
+      nama: 'Pengawasan dan Pengendalian Pembangunan Perumahan',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+
+  const rekList: RekeningAnggaran[] = [
+    {
+      id: 'r1',
+      kodeRekening: '1.04.02.2.05.01.5.1.2.01.01.0052',
+      uraian: 'Belanja Makanan dan Minuman Rapat',
+      subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan dan Pemilik/Penghuni Rumah Susun',
+      tahunAnggaran: 2026,
+      paguAnggaran: 200_000_000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'r2',
+      kodeRekening: '1.04.02.2.05.01.5.1.2.02.01.0029',
+      uraian: 'Belanja Jasa Tenaga Ahli',
+      subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan dan Pemilik/Penghuni Rumah Susun',
+      tahunAnggaran: 2026,
+      paguAnggaran: 1_000_000_000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+    {
+      id: 'r3',
+      kodeRekening: '1.04.02.2.05.02.5.1.2.02.01.0001',
+      uraian: 'Belanja Jasa Konsultansi Pengawasan',
+      subKegiatan: 'Pengawasan dan Pengendalian Pembangunan Perumahan',
+      tahunAnggaran: 2026,
+      paguAnggaran: 800_000_000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+
+  const pkts: PaketPekerjaan[] = [
+    {
+      id: 'pk1',
+      rekeningId: 'r1',
+      kodeRekening: '1.04.02.2.05.01.5.1.2.01.01.0052',
+      namaKegiatan: 'Rakor PPPSRS',
+      subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan dan Pemilik/Penghuni Rumah Susun',
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 200_000_000,
+      nilaiKontrak: 150_000_000,
+      tanggalMulai: '2026-02-01',
+      tenggatWaktu: '2026-10-01',
+      skemaPembayaran: 'Sekaligus',
+      statusPencairan: 'Sudah',
+      tahapan: [{ id: 't1', urutan: 1, nama: 'T1', status: 'selesai' }],
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-02-01',
+      updatedAt: '2026-02-01',
+    },
+    {
+      id: 'pk2',
+      rekeningId: 'r2',
+      kodeRekening: '1.04.02.2.05.01.5.1.2.02.01.0029',
+      namaKegiatan: 'Tenaga Ahli Rusun',
+      subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan dan Pemilik/Penghuni Rumah Susun',
+      jenisPelaksanaan: 'Perorangan',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 1_000_000_000,
+      nilaiKontrak: 883_910_625,
+      tanggalMulai: '2026-01-05',
+      tenggatWaktu: '2026-12-31',
+      skemaPembayaran: 'Termin',
+      terminPencairan: [
+        { id: 'tm1', urutan: 1, nama: 'Termin 1', nilaiRupiah: 501_732_330, status: 'Sudah' },
+        { id: 'tm2', urutan: 2, nama: 'Termin 2', nilaiRupiah: 382_178_295, status: 'Belum' },
+      ],
+      tahapan: [{ id: 't1', urutan: 1, nama: 'T1', status: 'sedang_berjalan' }],
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Budi',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-07-01',
+    },
+    {
+      id: 'pk3',
+      rekeningId: 'r3',
+      kodeRekening: '1.04.02.2.05.02.5.1.2.02.01.0001',
+      namaKegiatan: 'Pengawasan Proyek',
+      subKegiatan: 'Pengawasan dan Pengendalian Pembangunan Perumahan',
+      jenisPelaksanaan: 'Badan Usaha',
+      tahunAnggaran: 2026,
+      nilaiAnggaran: 800_000_000,
+      nilaiKontrak: 400_000_000,
+      tanggalMulai: '2026-03-01',
+      tenggatWaktu: '2026-11-30',
+      skemaPembayaran: 'Sekaligus',
+      statusPencairan: 'Sudah',
+      tahapan: [{ id: 't1', urutan: 1, nama: 'T1', status: 'selesai' }],
+      dibuatOlehId: 'p2',
+      dibuatOlehNama: 'Siti',
+      createdAt: '2026-03-01',
+      updatedAt: '2026-08-01',
+    },
+  ];
+
+  const summary = computeExecutiveSummary({
+    suratList: [],
+    agendaList: [],
+    paketList: pkts,
+    rekeningList: rekList,
+    subKegiatanList: subMaster,
+    personelList: SAMPLE_PERSONEL,
+    todayIso: '2026-12-01',
+  });
+
+  const sk = summary.pekerjaan.subKegiatanRingkasan;
+  assert.equal(sk.jumlahSubKegiatan, 2);
+  assert.equal(sk.paguTotal, 2_000_000_000);
+  assert.equal(sk.totalSudahCair, 1_051_732_330);
+  assert.equal(sk.sisaPagu, 948_267_670);
+  assert.equal(sk.persentaseCapaianTotal, 52.59);
+  assert.equal(formatPersenId(sk.persentaseCapaianTotal), '52,59%');
+
+  const item1 = sk.items[0];
+  assert.equal(item1.kodeSubKegiatan, '1.04.02.2.05.01');
+  assert.equal(item1.paguTotal, 1_200_000_000);
+  assert.equal(item1.totalSudahCair, 651_732_330);
+  assert.equal(item1.sisaPagu, 548_267_670);
+  assert.equal(item1.persentaseCapaian, 54.31);
+  assert.equal(formatPersenId(item1.persentaseCapaian), '54,31%');
+
+  const item2 = sk.items[1];
+  assert.equal(item2.kodeSubKegiatan, '1.04.02.2.05.02');
+  assert.equal(item2.paguTotal, 800_000_000);
+  assert.equal(item2.totalSudahCair, 400_000_000);
+  assert.equal(item2.persentaseCapaian, 50);
+  assert.equal(formatPersenId(item2.persentaseCapaian), '50,00%');
 });

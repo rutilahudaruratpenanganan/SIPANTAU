@@ -1116,6 +1116,7 @@ export interface RekeningAnggaranSummary {
   jumlahPaket: number;
   paketSelesai: number;
   totalNilaiKontrak: number;
+  totalSudahCair: number;
   sisaPagu: number;
   serapanPersen: number;
   isOverBudget: boolean;
@@ -1253,6 +1254,7 @@ export function summarizeRekeningAnggaran(
       }
 
       let totalNilaiKontrak = 0;
+      let totalSudahCair = 0;
       let paketSelesai = 0;
       let totalPaxTerpakai = 0;
       let totalHargaRealisasiMamin = 0;
@@ -1262,6 +1264,7 @@ export function summarizeRekeningAnggaran(
         if (typeof p.nilaiKontrak === 'number' && Number.isFinite(p.nilaiKontrak)) {
           totalNilaiKontrak += p.nilaiKontrak;
         }
+        totalSudahCair += summarizeTerminPencairan(p).totalNilaiCair;
         const pktMaminItems = normalizeMaminPemakaian(p.maminPemakaian).filter(
           (mi) => mi.volume > 0
         );
@@ -1377,6 +1380,7 @@ export function summarizeRekeningAnggaran(
         jumlahPaket: linked.length,
         paketSelesai,
         totalNilaiKontrak,
+        totalSudahCair,
         sisaPagu,
         serapanPersen,
         isOverBudget: totalNilaiKontrak > pagu,
@@ -1405,6 +1409,7 @@ export interface SubKegiatanRekeningGroup {
   items: RekeningAnggaranSummary[];
   totalPagu: number;
   totalKontrak: number;
+  totalSudahCair: number;
   totalSisaPagu: number;
   totalKegiatan: number;
 }
@@ -1422,6 +1427,7 @@ export function groupRekeningSummariesBySubKegiatan(
       }
       existing.totalPagu += item.rekening.paguAnggaran;
       existing.totalKontrak += item.totalNilaiKontrak;
+      existing.totalSudahCair += item.totalSudahCair;
       existing.totalSisaPagu = existing.totalPagu - existing.totalKontrak;
       existing.totalKegiatan += item.jumlahPaket;
     } else {
@@ -1433,6 +1439,7 @@ export function groupRekeningSummariesBySubKegiatan(
         items: [item],
         totalPagu: item.rekening.paguAnggaran,
         totalKontrak: item.totalNilaiKontrak,
+        totalSudahCair: item.totalSudahCair,
         totalSisaPagu: item.rekening.paguAnggaran - item.totalNilaiKontrak,
         totalKegiatan: item.jumlahPaket,
       });
