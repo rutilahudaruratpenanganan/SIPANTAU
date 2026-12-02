@@ -12,6 +12,7 @@ import {
 } from './components/Navbar';
 import { DashboardStatsCards } from './components/DashboardStatsCards';
 import { DashboardAgendaTicker } from './components/DashboardAgendaTicker';
+import { ExecutiveDashboardView } from './components/ExecutiveDashboardView';
 import { SuratTable } from './components/SuratTable';
 import { ModalSuratMasuk } from './components/ModalSuratMasuk';
 import { ModalDisposisi } from './components/ModalDisposisi';
@@ -725,7 +726,7 @@ export default function App() {
     setSelectedTahap('all');
     setSelectedPersonel('all');
     setSelectedStatus('all');
-    setActiveTab('dashboard');
+    setActiveTab('surat');
     setHighlightedSuratId(targetSurat.id);
     setSelectedSuratForTindakLanjutId(targetSurat.id);
     setIsModalTindakLanjutOpen(true);
@@ -1808,7 +1809,7 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 1: DASHBOARD */}
+        {/* VIEW 1: DASHBOARD EKSEKUTIF */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
             <DashboardAgendaTicker
@@ -1821,6 +1822,41 @@ export default function App() {
               onOpenAgendaTab={() => setActiveTab('agenda')}
             />
 
+            <ExecutiveDashboardView
+              suratList={scopedSuratForDisplay}
+              agendaList={scopedAgendaList}
+              paketList={scopedPaketList}
+              rekeningList={scopedRekeningList}
+              personelList={personelList}
+              activeTahunAnggaran={activeTahunAnggaran}
+              activeTahunLabel={formatTahunAnggaranLabel(
+                activeTahunAnggaran,
+                currentCalendarYear
+              )}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              onOpenSuratWithFilter={({ tahap, personel }) => {
+                setSearchQuery('');
+                setSelectedStatus('all');
+                setSelectedTahap(tahap ?? 'all');
+                setSelectedPersonel(personel ?? 'all');
+                setActiveTab('surat');
+              }}
+              onOpenAgendaEvent={(ev) => {
+                setSelectedAgendaForEditId(ev.id);
+                setAgendaInitialOpts({});
+                setIsModalAgendaOpen(true);
+              }}
+              onOpenPaketWorkflow={(paketId) => {
+                setSelectedPaketForWorkflowId(paketId);
+                setIsModalWorkflowOpen(true);
+              }}
+            />
+          </div>
+        )}
+
+        {/* VIEW 2: DAFTAR SURAT & DISPOSISI */}
+        {activeTab === 'surat' && (
+          <div className="space-y-6">
             <DashboardStatsCards
               stats={dashboardStats}
               selectedTahap={selectedTahap}
@@ -1934,110 +1970,6 @@ export default function App() {
                 highlightedSuratId={highlightedSuratId}
               />
             </div>
-          </div>
-        )}
-
-        {/* VIEW 2: DAFTAR SURAT LENGKAP */}
-        {activeTab === 'surat' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Daftar Seluruh Surat Masuk & Disposisi
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Monitoring persuratan persetujuan dan tindak lanjut Tim Wasdal · {formatTahunAnggaranLabel(activeTahunAnggaran, currentCalendarYear)}
-                </p>
-              </div>
-
-              <button
-                onClick={() => {
-                  if (!ensureCanMutateInActiveTahun()) return;
-                  setIsModalSuratMasukOpen(true);
-                }}
-                disabled={!canMutateInActiveTahun}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors"
-              >
-                + Registrasi Surat Masuk
-              </button>
-            </div>
-
-            {activeTahunAnggaran !== 'all' && carryOverSuratList.length > 0 && (
-              <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-950">
-                <div className="flex items-start gap-2.5">
-                  <History className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">
-                      Surat Lintas Tahun ({carryOverSuratList.length} belum selesai):
-                    </span>{' '}
-                    <span className="text-blue-900">
-                      Terdapat {carryOverSuratList.length} surat dari tahun sebelumnya yang masih berstatus dalam proses.
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIncludeCarryOverSurat((v) => !v)}
-                  className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                    includeCarryOverSurat
-                      ? 'bg-blue-700 border-blue-700 text-white hover:bg-blue-800'
-                      : 'bg-white border-blue-300 text-blue-900 hover:bg-blue-100'
-                  }`}
-                >
-                  {includeCarryOverSurat
-                    ? 'Sembunyikan Lintas Tahun'
-                    : `Tampilkan di Daftar (${carryOverSuratList.length})`}
-                </button>
-              </div>
-            )}
-
-            <SuratTable
-              suratList={filteredList}
-              personelList={personelList}
-              currentRole={currentRole}
-              activeTahunAnggaran={activeTahunAnggaran}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              selectedTahap={selectedTahap}
-              onTahapChange={setSelectedTahap}
-              selectedPersonel={selectedPersonel}
-              onPersonelChange={setSelectedPersonel}
-              selectedStatus={selectedStatus}
-              onStatusChange={setSelectedStatus}
-              onOpenDetail={(s) => {
-                setSelectedSuratForTindakLanjutId(s.id);
-                setIsModalTindakLanjutOpen(true);
-              }}
-              onOpenEditSurat={(s) => {
-                if (!ensureCanMutateInActiveTahun()) return;
-                setSelectedSuratForEditId(s.id);
-              }}
-              onOpenDisposisi={(s) => {
-                if (!ensureCanMutateInActiveTahun()) return;
-                setSelectedSuratForDisposisiId(s.id);
-                setIsModalDisposisiOpen(true);
-              }}
-              onOpenUploadSuratKeluar={(s) => {
-                if (!ensureCanMutateInActiveTahun()) return;
-                setSelectedSuratForSuratKeluarId(s.id);
-                setIsModalUploadSuratKeluarOpen(true);
-              }}
-              onOpenPdfViewer={(f) => {
-                setSelectedFileForViewer(f);
-                setIsModalPdfViewerOpen(true);
-              }}
-              onOpenLembarDisposisi={(s) => {
-                setSelectedSuratForLembarId(s.id);
-                setIsModalLembarDisposisiOpen(true);
-              }}
-              onDeleteSurat={(s) => {
-                if (!ensureCanMutateInActiveTahun()) return;
-                setSelectedSuratForDeleteId(s.id);
-                setIsModalDeleteOpen(true);
-              }}
-              onExportXlsx={() => handleExportXlsx()}
-              highlightedSuratId={highlightedSuratId}
-            />
           </div>
         )}
 
