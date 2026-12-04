@@ -2553,6 +2553,7 @@ export default function App() {
           subKegiatanList={subKegiatanList}
           rekeningList={rekeningList}
           paketList={paketPekerjaanList}
+          defaultTahunAnggaran={activeTahunAnggaran}
           initialEditTarget={selectedSubKegiatanTarget}
           onSaveSubKegiatan={handleSaveSubKegiatan}
           onDeleteSubKegiatan={handleDeleteSubKegiatan}

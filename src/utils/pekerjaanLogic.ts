@@ -924,6 +924,7 @@ export function validateRekeningAnggaranInput(
     return 'Pagu Anggaran Rekening harus berupa angka bernilai 0 atau lebih.';
   }
 
+  const allowZeroQuota = input.paguAnggaran === 0;
   const hasRincianArray =
     Array.isArray(input.maminRincian) && input.maminRincian.length > 0;
   if (input.isMakananMinuman) {
@@ -955,9 +956,11 @@ export function validateRekeningAnggaranInput(
         if (
           !Number.isFinite(row.volume) ||
           !Number.isInteger(row.volume) ||
-          row.volume < 1
+          row.volume < (allowZeroQuota ? 0 : 1)
         ) {
-          return `${rowLabel} (${rowUraian}): Volume kuota wajib diisi minimal 1 ${rowSatuan}.`;
+          return allowZeroQuota
+            ? `${rowLabel} (${rowUraian}): Volume kuota tidak boleh bernilai negatif.`
+            : `${rowLabel} (${rowUraian}): Volume kuota wajib diisi minimal 1 ${rowSatuan}.`;
         }
         if (row.volume > MAX_JUMLAH_PAX) {
           return `${rowLabel} (${rowUraian}): Volume maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} ${rowSatuan}.`;
@@ -976,16 +979,28 @@ export function validateRekeningAnggaranInput(
         return `Akumulasi volume seluruh rincian Mamin maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`;
       }
     } else {
-      if (
-        input.jumlahPax === undefined ||
-        !Number.isFinite(input.jumlahPax) ||
-        !Number.isInteger(input.jumlahPax) ||
-        input.jumlahPax < 1
-      ) {
-        return 'Kuota Jumlah Pax untuk rekening makanan dan minuman wajib diisi minimal 1 pax.';
-      }
-      if (input.jumlahPax > MAX_JUMLAH_PAX) {
-        return `Kuota Jumlah Pax maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
+      if (allowZeroQuota) {
+        if (
+          input.jumlahPax !== undefined &&
+          (!Number.isFinite(input.jumlahPax) ||
+            !Number.isInteger(input.jumlahPax) ||
+            input.jumlahPax < 0 ||
+            input.jumlahPax > MAX_JUMLAH_PAX)
+        ) {
+          return `Kuota Jumlah Pax harus berupa bilangan bulat antara 0 sampai ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
+        }
+      } else {
+        if (
+          input.jumlahPax === undefined ||
+          !Number.isFinite(input.jumlahPax) ||
+          !Number.isInteger(input.jumlahPax) ||
+          input.jumlahPax < 1
+        ) {
+          return 'Kuota Jumlah Pax untuk rekening makanan dan minuman wajib diisi minimal 1 pax.';
+        }
+        if (input.jumlahPax > MAX_JUMLAH_PAX) {
+          return `Kuota Jumlah Pax maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
+        }
       }
     }
     if (
@@ -1001,10 +1016,10 @@ export function validateRekeningAnggaranInput(
       input.jumlahPax !== undefined &&
       (!Number.isFinite(input.jumlahPax) ||
         !Number.isInteger(input.jumlahPax) ||
-        input.jumlahPax < 1 ||
+        input.jumlahPax < (allowZeroQuota ? 0 : 1) ||
         input.jumlahPax > MAX_JUMLAH_PAX)
     ) {
-      return `Kuota Jumlah Pax harus berupa bilangan bulat antara 1 sampai ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
+      return `Kuota Jumlah Pax harus berupa bilangan bulat antara ${allowZeroQuota ? 0 : 1} sampai ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
     }
     if (
       input.hargaPerPax !== undefined &&
@@ -1245,7 +1260,7 @@ export function summarizeRekeningAnggaran(
         ? `prefix:${subKegiatanPrefix}`
         : '__unassigned__';
       const maminRincian = normalizeMaminRincian(rekening.maminRincian).filter(
-        (r) => r.uraian !== '' && r.volume > 0
+        (r) => r.uraian !== ''
       );
       const maminTotals = computeRekeningMaminTotals(maminRincian);
       const itemAccum = new Map<string, { terpakai: number; realisasiTotal: number }>();
@@ -1351,11 +1366,11 @@ export function summarizeRekeningAnggaran(
       const legacyKuotaPax =
         typeof rekening.jumlahPax === 'number' &&
         Number.isFinite(rekening.jumlahPax) &&
-        rekening.jumlahPax > 0
+        rekening.jumlahPax >= 0
           ? Math.round(rekening.jumlahPax)
           : undefined;
       const kuotaPax =
-        maminTotals.totalVolume > 0 ? maminTotals.totalVolume : legacyKuotaPax;
+        maminRincian.length > 0 ? maminTotals.totalVolume : legacyKuotaPax;
       const hargaPerPax =
         typeof rekening.hargaPerPax === 'number' &&
         Number.isFinite(rekening.hargaPerPax) &&
@@ -1685,7 +1700,7 @@ export function buildRolloverRekeningPreview(
   rekeningList: RekeningAnggaran[],
   sourceYear: number,
   targetYear: number,
-  copyPaguNominal: boolean = true
+  copyPaguNominal: boolean = false
 ): RolloverRekeningPreview {
   if (
     !Number.isInteger(sourceYear) ||
@@ -1718,14 +1733,26 @@ export function buildRolloverRekeningPreview(
     const sourcePagu = Number.isFinite(src.paguAnggaran) ? src.paguAnggaran : 0;
     const isMamin = isRekeningMakananMinuman(src);
     const normalizedSourceRincian = normalizeMaminRincian(src.maminRincian).filter(
-      (r) => r.uraian !== '' && r.volume > 0
+      (r) => r.uraian !== ''
     );
     const clonedRincian =
       normalizedSourceRincian.length > 0
-        ? normalizedSourceRincian.map((item, idx) => ({
-            ...item,
-            id: createMaminRincianId(idx + 1),
-          }))
+        ? normalizedSourceRincian.map((item, idx) => {
+            if (copyPaguNominal) {
+              return {
+                ...item,
+                id: createMaminRincianId(idx + 1),
+              };
+            }
+            const resetItem: RekeningMaminItem = {
+              id: createMaminRincianId(idx + 1),
+              uraian: item.uraian,
+              ...(item.spesifikasi ? { spesifikasi: item.spesifikasi } : {}),
+              volume: 0,
+              satuan: item.satuan,
+            };
+            return resetItem;
+          })
         : undefined;
     const rincianTotals = computeRekeningMaminTotals(normalizedSourceRincian);
     const sourceJumlahPax =
@@ -1740,6 +1767,13 @@ export function buildRolloverRekeningPreview(
       src.hargaPerPax >= 0
         ? Math.round(src.hargaPerPax)
         : undefined;
+    const effectiveIsMamin = Boolean(
+      src.isMakananMinuman ??
+        (isMamin &&
+          (sourceJumlahPax !== undefined ||
+            sourceHargaPerPax !== undefined ||
+            normalizedSourceRincian.length > 0))
+    );
 
     candidates.push({
       sourceRekeningId: src.id,
@@ -1749,16 +1783,14 @@ export function buildRolloverRekeningPreview(
       tahunAnggaran: targetYear,
       paguAnggaran: copyPaguNominal ? sourcePagu : 0,
       sourcePaguAnggaran: sourcePagu,
-      isMakananMinuman: Boolean(
-        src.isMakananMinuman ??
-          (isMamin &&
-            (sourceJumlahPax !== undefined ||
-              sourceHargaPerPax !== undefined ||
-              normalizedSourceRincian.length > 0))
-      ),
-      jumlahPax: sourceJumlahPax,
+      isMakananMinuman: effectiveIsMamin,
+      jumlahPax: copyPaguNominal
+        ? sourceJumlahPax
+        : effectiveIsMamin
+        ? 0
+        : undefined,
       sourceJumlahPax,
-      hargaPerPax: sourceHargaPerPax,
+      hargaPerPax: copyPaguNominal ? sourceHargaPerPax : undefined,
       sourceHargaPerPax,
       maminRincian: clonedRincian,
       sourceMaminRincian:

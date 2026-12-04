@@ -189,7 +189,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     currentItems: PaketMaminPemakaianItem[] = []
   ): PaketMaminPemakaianItem[] => {
     const cleanMaster = normalizeMaminRincian(masterItems).filter(
-      (r) => r.uraian !== '' && r.volume > 0
+      (r) => r.uraian !== ''
     );
     const cleanCurrent = normalizeMaminPemakaian(currentItems);
     if (cleanMaster.length === 0) {
@@ -1814,30 +1814,37 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                             if (src.subKegiatan) {
                               setNewRekSubKegiatan(src.subKegiatan);
                             }
+                            setNewRekPagu(0);
+                            setNewRekPaguText('0');
+                            setNewRekHasManualPaguEdit(true);
                             if (isRekeningMakananMinuman(src)) {
                               setNewRekMaminOverride('manual_on');
+                              setNewRekJumlahPax(undefined);
+                              setNewRekJumlahPaxText('');
+                              setNewRekHargaPerPax(undefined);
+                              setNewRekHargaPerPaxText('');
                               if (src.maminRincian && src.maminRincian.length > 0) {
                                 setNewRekMaminRincian(
                                   normalizeMaminRincian(src.maminRincian).map((it, idx) => ({
-                                    ...it,
                                     id: createMaminRincianId(idx + 1),
+                                    uraian: it.uraian,
+                                    ...(it.spesifikasi ? { spesifikasi: it.spesifikasi } : {}),
+                                    volume: 0,
+                                    satuan: it.satuan,
                                   }))
                                 );
                               } else {
                                 setNewRekMaminRincian([]);
-                                setNewRekJumlahPax(src.jumlahPax);
-                                setNewRekJumlahPaxText(
-                                  typeof src.jumlahPax === 'number'
-                                    ? src.jumlahPax.toLocaleString('id-ID')
-                                    : ''
-                                );
-                                setNewRekHargaPerPax(src.hargaPerPax);
-                                setNewRekHargaPerPaxText(
-                                  typeof src.hargaPerPax === 'number'
-                                    ? src.hargaPerPax.toLocaleString('id-ID')
-                                    : ''
-                                );
+                                setNewRekJumlahPax(0);
+                                setNewRekJumlahPaxText('0');
                               }
+                            } else {
+                              setNewRekMaminOverride('auto');
+                              setNewRekMaminRincian([]);
+                              setNewRekJumlahPax(undefined);
+                              setNewRekJumlahPaxText('');
+                              setNewRekHargaPerPax(undefined);
+                              setNewRekHargaPerPaxText('');
                             }
                           }
                         }}

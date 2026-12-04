@@ -56,6 +56,10 @@ import {
   validateRekeningAnggaranInput,
   validateSubKegiatanInput,
 } from './pekerjaanLogic.ts';
+import {
+  filterPaketByTahunAnggaran,
+  filterRekeningByTahunAnggaran,
+} from './tahunAnggaranLogic.ts';
 import type {
   JenisPelaksanaan,
   MekanismePencairan,
@@ -2380,6 +2384,215 @@ test('calculatePekerjaanStats realisasiSelesai & Serapan (%) do not inflate usin
   // Serapan (%) = totalNilaiKontrak (180jt) / totalAnggaran (800jt) = 23%, NOT 100% from shared rekening pagu
   assert.equal(tahunSum[0].persentaseRealisasiAnggaran, 23);
 });
+
+test('Rollover tahun berikutnya mereset seluruh nominal (pagu, kuota pax, volume rincian Mamin, dan SHS) menjadi 0 serta Sub Kegiatan di TA tujuan ikut 0', () => {
+  const masterList: SubKegiatanMaster[] = [
+    {
+      id: 'subkeg-rusun',
+      kodeSubKegiatan: '1.04.02.2.05.0001',
+      nama: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    },
+  ];
+
+  const rek2026List: RekeningAnggaran[] = [
+    {
+      id: 'rk-2026-nonmamin',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.02.001.00029',
+      uraian: 'Belanja Jasa Tenaga Ahli',
+      subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 900000000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+    {
+      id: 'rk-2026-mamin-rincian',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00052',
+      uraian: 'Belanja Makanan dan Minuman Rapat',
+      subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 43750000,
+      isMakananMinuman: true,
+      jumlahPax: 1000,
+      hargaPerPax: 45000,
+      maminRincian: [
+        {
+          id: 'mr-1',
+          uraian: 'Full Day Golongan F',
+          spesifikasi: 'Biaya Full Day Golongan F',
+          volume: 150,
+          satuan: 'Orang',
+          hargaSatuan: 120000,
+        },
+        {
+          id: 'mr-2',
+          uraian: 'Nasi Dus',
+          spesifikasi: 'Keperluan Makanan dan Minuman',
+          volume: 350,
+          satuan: 'Dus',
+          hargaSatuan: 45000,
+        },
+      ],
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+    {
+      id: 'rk-2026-mamin-legacy',
+      kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00053',
+      uraian: 'Belanja Makanan dan Minuman Jamuan Tamu',
+      subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+      tahunAnggaran: 2026,
+      paguAnggaran: 50000000,
+      isMakananMinuman: true,
+      jumlahPax: 1000,
+      hargaPerPax: 50000,
+      dibuatOlehId: 'p1',
+      dibuatOlehNama: 'Yuliani',
+      createdAt: '2026-01-05',
+      updatedAt: '2026-01-05',
+    },
+  ];
+
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const paket2026: PaketPekerjaan = {
+    id: 'pk-2026-1',
+    rekeningId: 'rk-2026-nonmamin',
+    kodeRekening: rek2026List[0].kodeRekening,
+    namaRekening: rek2026List[0].uraian,
+    namaKegiatan: 'Keg Rusun 2026',
+    subKegiatan: 'FASILITASI PENGELOLAAN KELEMBAGAAN DAN PEMILIK/PENGHUNI RUMAH SUSUN',
+    jenisPelaksanaan: 'Perorangan',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: 900000000,
+    nilaiKontrak: 450000000,
+    tanggalMulai: '2026-02-01',
+    tenggatWaktu: '2026-05-01',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-02-01',
+    updatedAt: '2026-02-01',
+  };
+
+  // 1. Sub Kegiatan master scoped to TA 2027 (before any TA 2027 data) shows 0 rekening, 0 kegiatan, Pagu Rp 0
+  const scopedRek2027Empty = filterRekeningByTahunAnggaran(rek2026List, 2027);
+  const scopedPaket2027Empty = filterPaketByTahunAnggaran([paket2026], 2027, rek2026List);
+  const sub2027Empty = summarizeSubKegiatanMaster(
+    masterList,
+    scopedRek2027Empty,
+    scopedPaket2027Empty,
+    '2027-01-05'
+  );
+  assert.equal(sub2027Empty.length, 1);
+  assert.equal(sub2027Empty[0].rekeningCount, 0);
+  assert.equal(sub2027Empty[0].paketCount, 0);
+  assert.equal(sub2027Empty[0].totalPagu, 0);
+
+  // 2. Default buildRolloverRekeningPreview (copyPaguNominal omitted / false) resets everything to 0 / undefined
+  const defaultPreview = buildRolloverRekeningPreview(rek2026List, 2026, 2027);
+  assert.equal(defaultPreview.candidates.length, 3);
+
+  const nonMaminCand = defaultPreview.candidates.find(
+    (c) => c.sourceRekeningId === 'rk-2026-nonmamin'
+  )!;
+  assert.equal(nonMaminCand.paguAnggaran, 0);
+  assert.equal(nonMaminCand.sourcePaguAnggaran, 900000000);
+  assert.equal(nonMaminCand.jumlahPax, undefined);
+  assert.equal(nonMaminCand.hargaPerPax, undefined);
+
+  const maminRincianCand = defaultPreview.candidates.find(
+    (c) => c.sourceRekeningId === 'rk-2026-mamin-rincian'
+  )!;
+  assert.equal(maminRincianCand.paguAnggaran, 0);
+  assert.equal(maminRincianCand.jumlahPax, 0);
+  assert.equal(maminRincianCand.hargaPerPax, undefined);
+  assert.equal(maminRincianCand.maminRincian?.length, 2);
+  assert.equal(maminRincianCand.maminRincian?.[0].uraian, 'Full Day Golongan F');
+  assert.equal(maminRincianCand.maminRincian?.[0].volume, 0);
+  assert.equal(maminRincianCand.maminRincian?.[0].hargaSatuan, undefined);
+  assert.equal(maminRincianCand.maminRincian?.[1].volume, 0);
+  assert.equal(maminRincianCand.maminRincian?.[1].hargaSatuan, undefined);
+
+  const maminLegacyCand = defaultPreview.candidates.find(
+    (c) => c.sourceRekeningId === 'rk-2026-mamin-legacy'
+  )!;
+  assert.equal(maminLegacyCand.paguAnggaran, 0);
+  assert.equal(maminLegacyCand.jumlahPax, 0);
+  assert.equal(maminLegacyCand.hargaPerPax, undefined);
+
+  // 3. Validating rolled-over 0-pagu, 0-volume, 0-pax drafts for TA 2027 succeeds so user can edit later
+  for (const cand of defaultPreview.candidates) {
+    assert.equal(
+      validateRekeningAnggaranInput(
+        {
+          kodeRekening: cand.kodeRekening,
+          uraian: cand.uraian,
+          subKegiatan: cand.subKegiatan,
+          tahunAnggaran: 2027,
+          paguAnggaran: cand.paguAnggaran,
+          isMakananMinuman: cand.isMakananMinuman,
+          jumlahPax: cand.jumlahPax,
+          hargaPerPax: cand.hargaPerPax,
+          maminRincian: cand.maminRincian,
+        },
+        rek2026List
+      ),
+      null
+    );
+  }
+
+  // 4. Persisting zeroed TA 2027 rekening keeps Pagu Rp 0 and 0-volume Mamin rows visible to edit in TA 2027
+  const persisted2027: RekeningAnggaran[] = defaultPreview.candidates.map((cand, idx) => ({
+    id: `rk-2027-${idx + 1}`,
+    kodeRekening: cand.kodeRekening,
+    uraian: cand.uraian,
+    subKegiatan: cand.subKegiatan,
+    tahunAnggaran: 2027,
+    paguAnggaran: cand.paguAnggaran,
+    isMakananMinuman: cand.isMakananMinuman,
+    jumlahPax: cand.jumlahPax,
+    hargaPerPax: cand.hargaPerPax,
+    maminRincian: cand.maminRincian,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2027-01-05',
+    updatedAt: '2027-01-05',
+  }));
+  const allRek = [...rek2026List, ...persisted2027];
+  const scopedRek2027AfterRollover = filterRekeningByTahunAnggaran(allRek, 2027);
+  const sub2027AfterRollover = summarizeSubKegiatanMaster(
+    masterList,
+    scopedRek2027AfterRollover,
+    scopedPaket2027Empty,
+    '2027-01-05'
+  );
+  assert.equal(sub2027AfterRollover[0].rekeningCount, 3);
+  assert.equal(sub2027AfterRollover[0].paketCount, 0);
+  assert.equal(sub2027AfterRollover[0].totalPagu, 0);
+
+  const rek2027Summaries = summarizeRekeningAnggaran(
+    scopedRek2027AfterRollover,
+    scopedPaket2027Empty,
+    '2027-01-05',
+    masterList
+  );
+  const rolledMaminSummary = rek2027Summaries.find(
+    (s) => s.rekening.kodeRekening === '1.04.02.2.05.0001 5.1.02.01.001.00052'
+  )!;
+  assert.equal(rolledMaminSummary.rekening.paguAnggaran, 0);
+  assert.equal(rolledMaminSummary.kuotaPax, 0);
+  assert.equal(rolledMaminSummary.rincianUsage.length, 2);
+  assert.equal(rolledMaminSummary.rincianUsage[0].item.volume, 0);
+});
+
 
 
 

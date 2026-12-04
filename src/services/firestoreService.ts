@@ -1707,7 +1707,7 @@ function sanitizeRekeningMaminRincian(
       typeof raw.volume === 'number' && Number.isFinite(raw.volume)
         ? Math.max(0, Math.min(1_000_000, Math.round(raw.volume)))
         : 0;
-    if (!cleanUraian || cleanVol < 1) continue;
+    if (!cleanUraian || cleanVol < 0) continue;
     const cleanSatuan = clampStr(raw.satuan, LIMITS.MAMIN_SATUAN) || 'Pax';
     const cleanSpek = clampStr(raw.spesifikasi, LIMITS.MAMIN_SPESIFIKASI);
     const rawHarga = clampMoney(raw.hargaSatuan);
@@ -1774,11 +1774,14 @@ function sanitizeRekeningMaminFields(input: RekeningAnggaranMutationPayload): {
   const rincianSumVol = cleanRincian.reduce((s, r) => s + r.volume, 0);
   const jumlahPax =
     cleanRincian.length > 0
-      ? Math.max(1, Math.min(1_000_000, rincianSumVol))
+      ? rincianSumVol > 0
+        ? Math.min(1_000_000, rincianSumVol)
+        : undefined
       : isMakananMinuman !== false &&
         typeof input.jumlahPax === 'number' &&
-        Number.isFinite(input.jumlahPax)
-      ? Math.max(1, Math.min(1_000_000, Math.round(input.jumlahPax)))
+        Number.isFinite(input.jumlahPax) &&
+        input.jumlahPax > 0
+      ? Math.min(1_000_000, Math.round(input.jumlahPax))
       : undefined;
   const hargaPerPaxRaw =
     isMakananMinuman !== false ? clampMoney(input.hargaPerPax) : undefined;
@@ -1813,7 +1816,7 @@ function docToRekeningAnggaran(
       satuan: String(ri.satuan || 'Pax'),
       hargaSatuan: typeof ri.hargaSatuan === 'number' ? ri.hargaSatuan : undefined,
     }))
-    .filter((ri) => ri.uraian.trim() !== '' && ri.volume > 0);
+    .filter((ri) => ri.uraian.trim() !== '');
 
   return {
     id,

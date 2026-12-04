@@ -100,14 +100,14 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   const [jumlahPaxText, setJumlahPaxText] = useState('');
   const [hargaPerPax, setHargaPerPax] = useState<number | undefined>(undefined);
   const [hargaPerPaxText, setHargaPerPaxText] = useState('');
-  const [filterTahun, setFilterTahun] = useState<number | 'all'>('all');
+  const [filterTahun, setFilterTahun] = useState<number | 'all'>(defaultTahunAnggaran);
 
   const [showRolloverPanel, setShowRolloverPanel] = useState(false);
   const [rolloverSourceYear, setRolloverSourceYear] = useState<number>(currentYear);
   const [rolloverTargetYearText, setRolloverTargetYearText] = useState<string>(
     String(currentYear + 1)
   );
-  const [rolloverCopyPagu, setRolloverCopyPagu] = useState(true);
+  const [rolloverCopyPagu, setRolloverCopyPagu] = useState(false);
   const [rolloverCandidates, setRolloverCandidates] = useState<RolloverRekeningCandidate[]>([]);
   const [rolloverSkippedCount, setRolloverSkippedCount] = useState(0);
   const [rolloverSourceCount, setRolloverSourceCount] = useState(0);
@@ -125,6 +125,17 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     }
     return Array.from(years).sort((a, b) => b - a);
   }, [rekeningList]);
+
+  const filterYearOptions = useMemo(() => {
+    const years = new Set<number>(availableYears);
+    if (typeof defaultTahunAnggaran === 'number' && Number.isInteger(defaultTahunAnggaran)) {
+      years.add(defaultTahunAnggaran);
+    }
+    if (typeof filterTahun === 'number' && Number.isInteger(filterTahun)) {
+      years.add(filterTahun);
+    }
+    return Array.from(years).sort((a, b) => b - a);
+  }, [availableYears, defaultTahunAnggaran, filterTahun]);
 
   const autoDetectedMamin = useMemo(
     () => isKodeRekeningMakananMinuman(kodeRekening, uraian),
@@ -189,12 +200,12 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     resetForm();
-    setFilterTahun('all');
+    setFilterTahun(defaultTahunAnggaran);
     setShowRolloverPanel(false);
     setIsRollingOver(false);
     setConfirmDeleteId(null);
     setIsDeletingId(null);
-  }, [isOpen, preferredYear]);
+  }, [isOpen, preferredYear, defaultTahunAnggaran]);
 
   // Initialize first row automatically when Mamin auto-detects or turns ON without legacy fields
   useEffect(() => {
@@ -294,12 +305,16 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
 
   const handleOpenRollover = () => {
     const defaultSource =
-      typeof filterTahun === 'number'
+      typeof filterTahun === 'number' && availableYears.includes(filterTahun)
         ? filterTahun
         : availableYears[0] ?? currentYear;
+    const defaultTarget =
+      typeof defaultTahunAnggaran === 'number' && defaultTahunAnggaran !== defaultSource
+        ? defaultTahunAnggaran
+        : Math.min(MAX_TAHUN_ANGGARAN, defaultSource + 1);
     setRolloverSourceYear(defaultSource);
-    setRolloverTargetYearText(String(Math.min(MAX_TAHUN_ANGGARAN, defaultSource + 1)));
-    setRolloverCopyPagu(true);
+    setRolloverTargetYearText(String(defaultTarget));
+    setRolloverCopyPagu(false);
     setErrorMessage('');
     setShowRolloverPanel((v) => !v);
   };
@@ -589,7 +604,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     setTahunText(String(rek.tahunAnggaran));
     setPaguAnggaran(rek.paguAnggaran);
     setPaguText(rek.paguAnggaran.toLocaleString('id-ID'));
-    setHasManualPaguEdit(true);
+    setHasManualPaguEdit(rek.paguAnggaran > 0);
 
     const existingRincian = normalizeMaminRincian(rek.maminRincian).filter(
       (r) => r.uraian !== '' || r.volume > 0
@@ -1375,14 +1390,16 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                 </div>
 
                 <div className="sm:col-span-5 pb-1">
-                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-700 cursor-pointer select-none">
+                  <label className="inline-flex items-start gap-2 text-[11px] font-medium text-slate-700 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={rolloverCopyPagu}
                       onChange={(e) => setRolloverCopyPagu(e.target.checked)}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 mt-0.5"
                     />
-                    <span>Bawa pagu &amp; kuota pax TA {rolloverSourceYear} (bisa diedit di bawah)</span>
+                    <span>
+                      Bawa pagu &amp; kuota TA {rolloverSourceYear} (kosongkan agar seluruh nilai direset ke 0 untuk diedit di TA {rolloverTargetYearText})
+                    </span>
                   </label>
                 </div>
               </div>
@@ -1676,9 +1693,10 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                 </p>
               </div>
 
-              {availableYears.length > 0 && (
+              {filterYearOptions.length > 0 && (
                 <select
                   aria-label="Filter tahun kode rekening"
+                  data-testid="rekening-tahun-filter"
                   value={filterTahun === 'all' ? 'all' : String(filterTahun)}
                   onChange={(e) =>
                     setFilterTahun(e.target.value === 'all' ? 'all' : Number(e.target.value))
@@ -1686,7 +1704,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-mono font-semibold text-slate-800 self-start sm:self-auto"
                 >
                   <option value="all">Semua TA ({summaries.length})</option>
-                  {availableYears.map((yr) => (
+                  {filterYearOptions.map((yr) => (
                     <option key={yr} value={String(yr)}>
                       TA {yr}
                     </option>
@@ -1696,8 +1714,17 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
             </div>
 
             {filteredSummaries.length === 0 ? (
-              <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-slate-500">
-                Belum ada Kode Rekening yang terdaftar. Gunakan formulir di atas untuk menambahkan Kode Rekening &amp; Pagu Anggaran.
+              <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-slate-500 space-y-1">
+                <p>
+                  {filterTahun === 'all'
+                    ? 'Belum ada Kode Rekening yang terdaftar.'
+                    : `Belum ada Kode Rekening yang terdaftar pada TA ${filterTahun}.`}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {summaries.length > 0 && filterTahun !== 'all'
+                    ? 'Tambahkan Kode Rekening baru atau klik "Salin ke Tahun Berikutnya" untuk menyalin struktur dari TA sebelumnya dengan pagu & kuota awal Rp 0.'
+                    : 'Gunakan formulir di atas untuk menambahkan Kode Rekening & Pagu Anggaran.'}
+                </p>
               </div>
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -1813,7 +1840,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                               </div>
                               {item.rincianUsage.length > 0 ? (
                                 <div className="text-[10px] font-semibold text-amber-800 mt-0.5">
-                                  Kuota: {item.maminTotals.summaryLabel}
+                                  Kuota:{' '}
+                                  {item.maminTotals.summaryLabel ||
+                                    `0 (${item.rincianUsage.length} komponen — siap diisi)`}
                                 </div>
                               ) : (
                                 item.kuotaPax !== undefined && (

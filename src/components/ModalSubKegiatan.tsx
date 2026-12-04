@@ -22,6 +22,12 @@ import {
   summarizeSubKegiatanMaster,
   validateSubKegiatanInput,
 } from '../utils/pekerjaanLogic';
+import {
+  TahunAnggaranFilter,
+  filterPaketByTahunAnggaran,
+  filterRekeningByTahunAnggaran,
+  getSelectableTahunAnggaranOptions,
+} from '../utils/tahunAnggaranLogic';
 
 export interface SubKegiatanEditTarget {
   id?: string;
@@ -36,6 +42,7 @@ interface ModalSubKegiatanProps {
   subKegiatanList: SubKegiatanMaster[];
   rekeningList: RekeningAnggaran[];
   paketList: PaketPekerjaan[];
+  defaultTahunAnggaran?: TahunAnggaranFilter;
   initialEditTarget?: SubKegiatanEditTarget | null;
   onSaveSubKegiatan: (params: {
     id?: string;
@@ -52,11 +59,13 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
   subKegiatanList,
   rekeningList,
   paketList,
+  defaultTahunAnggaran = 'all',
   initialEditTarget,
   onSaveSubKegiatan,
   onDeleteSubKegiatan,
 }) => {
   const todayIso = useMemo(() => getTodayLocalIso(), []);
+  const currentCalendarYear = new Date().getFullYear();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [isEditingMode, setIsEditingMode] = useState(false);
@@ -68,16 +77,65 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
   const [nama, setNama] = useState('');
   const [catatan, setCatatan] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterTahun, setFilterTahun] = useState<TahunAnggaranFilter>(defaultTahunAnggaran);
 
   const [errorMessage, setErrorMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
 
+  const availableYears = useMemo(() => {
+    const years = new Set(
+      getSelectableTahunAnggaranOptions({
+        suratList: [],
+        agendaList: [],
+        paketList,
+        rekeningList,
+        currentYear: currentCalendarYear,
+      })
+    );
+    if (typeof defaultTahunAnggaran === 'number' && Number.isInteger(defaultTahunAnggaran)) {
+      years.add(defaultTahunAnggaran);
+    }
+    if (typeof filterTahun === 'number' && Number.isInteger(filterTahun)) {
+      years.add(filterTahun);
+    }
+    return Array.from(years).sort((a, b) => b - a);
+  }, [paketList, rekeningList, currentCalendarYear, defaultTahunAnggaran, filterTahun]);
+
+  const scopedRekeningList = useMemo(
+    () => filterRekeningByTahunAnggaran(rekeningList, filterTahun),
+    [rekeningList, filterTahun]
+  );
+
+  const scopedPaketList = useMemo(
+    () => filterPaketByTahunAnggaran(paketList, filterTahun, rekeningList),
+    [paketList, filterTahun, rekeningList]
+  );
+
   const summaryItems = useMemo(
+    () =>
+      summarizeSubKegiatanMaster(
+        subKegiatanList,
+        scopedRekeningList,
+        scopedPaketList,
+        todayIso
+      ),
+    [subKegiatanList, scopedRekeningList, scopedPaketList, todayIso]
+  );
+
+  const globalSummaryItems = useMemo(
     () => summarizeSubKegiatanMaster(subKegiatanList, rekeningList, paketList, todayIso),
     [subKegiatanList, rekeningList, paketList, todayIso]
   );
+
+  const globalSummaryByKey = useMemo(() => {
+    const map = new Map<string, SubKegiatanSummaryItem>();
+    for (const item of globalSummaryItems) {
+      map.set(item.groupKey, item);
+    }
+    return map;
+  }, [globalSummaryItems]);
 
   const resetForm = () => {
     setIsEditingMode(false);
@@ -93,12 +151,13 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setSearchQuery('');
+    setFilterTahun(defaultTahunAnggaran);
     setConfirmDeleteId(null);
     setIsDeletingId(null);
     setErrorMessage('');
 
     if (initialEditTarget) {
-      const matched = summaryItems.find(
+      const matched = globalSummaryItems.find(
         (s) =>
           (initialEditTarget.id && s.id === initialEditTarget.id) ||
           s.nama.trim().toLowerCase() === initialEditTarget.nama.trim().toLowerCase()
@@ -113,7 +172,7 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
     } else {
       resetForm();
     }
-  }, [isOpen, initialEditTarget]);
+  }, [isOpen, initialEditTarget, defaultTahunAnggaran]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -129,14 +188,14 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
   const activeEditingUsage = useMemo(() => {
     if (!isEditingMode) return null;
     return (
-      summaryItems.find(
+      globalSummaryItems.find(
         (item) =>
           (editingId && item.id === editingId) ||
           (previousNama &&
             item.nama.trim().toLowerCase() === previousNama.trim().toLowerCase())
       ) || null
     );
-  }, [isEditingMode, summaryItems, editingId, previousNama]);
+  }, [isEditingMode, globalSummaryItems, editingId, previousNama]);
 
   if (!isOpen) return null;
 
@@ -163,7 +222,7 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
         nama: nama.trim(),
         catatan: catatan.trim() || undefined,
       },
-      summaryItems,
+      globalSummaryItems,
       isEditingMode ? { id: editingId, previousNama } : undefined
     );
 
@@ -389,20 +448,40 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
                   Daftar Sub Kegiatan ({summaryItems.length})
                 </h3>
                 <p className="text-[11px] text-slate-500 tabular-nums">
+                  {filterTahun === 'all' ? 'Lintas semua TA' : `Menampilkan ringkasan TA ${filterTahun}`} ·{' '}
                   {persistedCount} tersimpan di Master · {summaryItems.length - persistedCount}{' '}
                   terdeteksi dari Rekening/Kegiatan
                 </p>
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  id="subkegiatan-search-input"
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari kode atau nama sub kegiatan..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <select
+                  aria-label="Filter tahun sub kegiatan"
+                  data-testid="subkegiatan-tahun-filter"
+                  value={filterTahun === 'all' ? 'all' : String(filterTahun)}
+                  onChange={(e) =>
+                    setFilterTahun(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                  }
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono font-semibold text-slate-800"
+                >
+                  {availableYears.map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      TA {yr}
+                      {yr === defaultTahunAnggaran ? ' (Aktif)' : ''}
+                    </option>
+                  ))}
+                  <option value="all">Semua TA</option>
+                </select>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="subkegiatan-search-input"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari kode atau nama sub kegiatan..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
               </div>
             </div>
 
@@ -416,7 +495,13 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
               <div className="space-y-2">
                 {filteredItems.map((item, idx) => {
                   const isInUse = item.rekeningCount > 0 || item.paketCount > 0;
-                  const canDelete = Boolean(item.id && item.isMasterPersisted && !isInUse);
+                  const globalItem = globalSummaryByKey.get(item.groupKey);
+                  const globalInUse =
+                    isInUse ||
+                    Boolean(
+                      globalItem && (globalItem.rekeningCount > 0 || globalItem.paketCount > 0)
+                    );
+                  const canDelete = Boolean(item.id && item.isMasterPersisted && !globalInUse);
                   const isConfirmingDelete = Boolean(item.id && confirmDeleteId === item.id);
                   const isBeingEdited =
                     isEditingMode &&
@@ -452,10 +537,8 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
                               </span>
                             )}
                             <span className="text-[10px] font-semibold text-slate-500 tabular-nums">
-                              {item.rekeningCount} rekening · {item.paketCount} kegiatan
-                              {item.totalPagu > 0
-                                ? ` · Pagu ${formatRupiah(item.totalPagu)}`
-                                : ''}
+                              {item.rekeningCount} rekening · {item.paketCount} kegiatan · Pagu{' '}
+                              {formatRupiah(item.totalPagu)}
                             </span>
                           </div>
                           <div className="text-xs font-bold text-slate-900 break-words">
@@ -508,6 +591,8 @@ export const ModalSubKegiatan: React.FC<ModalSubKegiatanProps> = ({
                                   ? 'Item terdeteksi otomatis dari Rekening/Kegiatan — klik Edit untuk mengelola namanya'
                                   : isInUse
                                   ? `Tidak dapat dihapus karena masih digunakan oleh ${item.rekeningCount} rekening & ${item.paketCount} kegiatan`
+                                  : globalInUse && globalItem
+                                  ? `Tidak dapat dihapus karena masih digunakan di tahun anggaran lain (${globalItem.rekeningCount} rekening & ${globalItem.paketCount} kegiatan)`
                                   : 'Hapus Sub Kegiatan dari Master'
                               }
                               onClick={() => item.id && setConfirmDeleteId(item.id)}
