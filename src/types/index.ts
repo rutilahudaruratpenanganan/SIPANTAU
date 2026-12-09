@@ -246,6 +246,9 @@ export interface SubKegiatanMaster {
   updatedAt: string;
 }
 
+export type KategoriBelanjaKhusus = 'reguler' | 'mamin' | 'souvenir';
+export type KategoriBelanjaStored = 'mamin' | 'souvenir';
+
 export interface RekeningAnggaran {
   id: string;
   kodeRekening: string;
@@ -254,6 +257,7 @@ export interface RekeningAnggaran {
   tahunAnggaran: number;
   paguAnggaran: number;
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   maminRincian?: RekeningMaminItem[];
@@ -278,11 +282,12 @@ export interface PaketPekerjaan {
   nilaiAnggaran: number; // Pagu Anggaran Rekening (Rp)
   hps?: number; // Legacy optional field for backward compatibility
   nilaiKontrak?: number; // Nilai Kontrak / Realisasi (Rp)
-  isMakananMinuman?: boolean; // Penanda khusus paket belanja Makanan & Minuman
-  jumlahPax?: number; // Total volume pax/unit khusus Makanan & Minuman
+  isMakananMinuman?: boolean; // Penanda khusus paket belanja Makanan & Minuman atau Souvenir/Cendera Mata
+  kategoriBelanja?: KategoriBelanjaStored; // Pembeda eksplisit antara 'mamin' dan 'souvenir'
+  jumlahPax?: number; // Total volume pax/unit khusus Makanan & Minuman / Souvenir
   hargaPerPax?: number; // Harga satuan/pax (SHS Perpres 33/2020)
-  hargaRealisasi?: number; // Total harga realisasi riil (At Cost) Makanan & Minuman
-  maminPemakaian?: PaketMaminPemakaianItem[]; // Rincian komponen Mamin dipakai kegiatan ini
+  hargaRealisasi?: number; // Total harga realisasi riil (At Cost)
+  maminPemakaian?: PaketMaminPemakaianItem[]; // Rincian komponen Mamin / Souvenir dipakai kegiatan ini
   tanggalMulai: string; // YYYY-MM-DD
   durasiHariKerja?: number; // Jumlah hari kalender (Senin-Minggu)
   tenggatWaktu: string; // YYYY-MM-DD (Tanggal selesai rencana otomatis)

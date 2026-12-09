@@ -559,7 +559,12 @@
         },
         "isMakananMinuman": {
           "type": "boolean",
-          "description": "Penanda khusus Kode Rekening Belanja Makanan dan Minuman (SIPD 5.1.02.01.01.0052-0058) serta Suvenir/Cendera Mata (5.1.02.01.01.0035)"
+          "description": "Penanda khusus Kode Rekening Belanja Makanan dan Minuman (SIPD 5.1.02.01.01.0052-0058) serta Souvenir/Cendera Mata (5.1.02.01.01.0035)"
+        },
+        "kategoriBelanja": {
+          "type": "string",
+          "enum": ["mamin", "souvenir"],
+          "description": "Pembeda kategori belanja khusus antara Makanan & Minuman ('mamin') dan Souvenir/Cendera Mata ('souvenir')"
         },
         "jumlahPax": {
           "type": "integer",
@@ -677,7 +682,12 @@
         },
         "isMakananMinuman": {
           "type": "boolean",
-          "description": "Penanda paket khusus belanja Makanan dan Minuman (rapat, jamuan tamu, atau aktivitas lapangan)"
+          "description": "Penanda paket khusus belanja Makanan dan Minuman atau Souvenir/Cendera Mata"
+        },
+        "kategoriBelanja": {
+          "type": "string",
+          "enum": ["mamin", "souvenir"],
+          "description": "Pembeda kategori belanja khusus antara Makanan & Minuman ('mamin') dan Souvenir/Cendera Mata ('souvenir')"
         },
         "jumlahPax": {
           "type": "integer",

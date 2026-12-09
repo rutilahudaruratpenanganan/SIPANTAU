@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Clock,
   FileSpreadsheet,
+  Gift,
   Landmark,
   Layers,
   Pencil,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   JenisPelaksanaan,
+  KategoriBelanjaKhusus,
   PaketPekerjaan,
   PejabatConfig,
   Personel,
@@ -45,6 +47,7 @@ import {
   getAvailablePicNames,
   getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
+  getPaketKategoriBelanja,
   getPaketTahunAnggaran,
   getTodayLocalIso,
   groupRekeningSummariesBySubKegiatan,
@@ -228,6 +231,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
   const [selectedPencairan, setSelectedPencairan] = useState<StatusPencairan | 'all'>('all');
   const [selectedPic, setSelectedPic] = useState<string | 'all'>('all');
   const [selectedStatus, setSelectedStatus] = useState<PaketOverallStatus | 'all'>('all');
+  const [selectedKategori, setSelectedKategori] = useState<KategoriBelanjaKhusus | 'all'>('all');
 
   useEffect(() => {
     setSelectedTahun(activeTahunAnggaran);
@@ -279,7 +283,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     [allRekeningSummaries]
   );
 
-  const rekeningSummaries = useMemo(
+  const yearAndSubScopedRekeningSummaries = useMemo(
     () =>
       allRekeningSummaries.filter(
         (s) =>
@@ -295,6 +299,38 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
             ))
       ),
     [allRekeningSummaries, selectedTahun, selectedSubKegiatan]
+  );
+
+  const kategoriRekeningTotals = useMemo(() => {
+    let maminCount = 0;
+    let maminPagu = 0;
+    let souvenirCount = 0;
+    let souvenirPagu = 0;
+    let regulerCount = 0;
+    let regulerPagu = 0;
+    for (const s of yearAndSubScopedRekeningSummaries) {
+      if (s.kategoriBelanja === 'mamin') {
+        maminCount += 1;
+        maminPagu += s.rekening.paguAnggaran || 0;
+      } else if (s.kategoriBelanja === 'souvenir') {
+        souvenirCount += 1;
+        souvenirPagu += s.rekening.paguAnggaran || 0;
+      } else {
+        regulerCount += 1;
+        regulerPagu += s.rekening.paguAnggaran || 0;
+      }
+    }
+    return { maminCount, maminPagu, souvenirCount, souvenirPagu, regulerCount, regulerPagu };
+  }, [yearAndSubScopedRekeningSummaries]);
+
+  const rekeningSummaries = useMemo(
+    () =>
+      selectedKategori === 'all'
+        ? yearAndSubScopedRekeningSummaries
+        : yearAndSubScopedRekeningSummaries.filter(
+            (s) => s.kategoriBelanja === selectedKategori
+          ),
+    [yearAndSubScopedRekeningSummaries, selectedKategori]
   );
 
   const groupedRekeningSummaries = useMemo(
@@ -325,41 +361,45 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
     [paketList, todayIso, rekeningList]
   );
 
-  const filteredList = useMemo(
-    () =>
-      filterPaketPekerjaan(
-        paketList,
-        {
-          searchQuery,
-          subKegiatan: selectedSubKegiatan,
-          subKegiatanList,
-          kodeRekening: selectedKodeRekening,
-          tahunAnggaran: selectedTahun,
-          jenisPelaksanaan: selectedJenis,
-          skemaPembayaran: selectedSkemaPembayaran,
-          statusPencairan: selectedPencairan,
-          picNama: selectedPic,
-          status: selectedStatus,
-        },
-        todayIso,
-        rekeningList
-      ),
-    [
+  const filteredList = useMemo(() => {
+    const baseFiltered = filterPaketPekerjaan(
       paketList,
-      rekeningList,
-      subKegiatanList,
-      searchQuery,
-      selectedSubKegiatan,
-      selectedKodeRekening,
-      selectedTahun,
-      selectedJenis,
-      selectedSkemaPembayaran,
-      selectedPencairan,
-      selectedPic,
-      selectedStatus,
+      {
+        searchQuery,
+        subKegiatan: selectedSubKegiatan,
+        subKegiatanList,
+        kodeRekening: selectedKodeRekening,
+        tahunAnggaran: selectedTahun,
+        jenisPelaksanaan: selectedJenis,
+        skemaPembayaran: selectedSkemaPembayaran,
+        statusPencairan: selectedPencairan,
+        picNama: selectedPic,
+        status: selectedStatus,
+      },
       todayIso,
-    ]
-  );
+      rekeningList
+    );
+    if (selectedKategori === 'all') return baseFiltered;
+    return baseFiltered.filter((p) => {
+      const paguInfo = resolvePaketPaguInfo(p, rekeningList);
+      return getPaketKategoriBelanja(p, paguInfo.rekening) === selectedKategori;
+    });
+  }, [
+    paketList,
+    rekeningList,
+    subKegiatanList,
+    searchQuery,
+    selectedSubKegiatan,
+    selectedKodeRekening,
+    selectedTahun,
+    selectedJenis,
+    selectedSkemaPembayaran,
+    selectedPencairan,
+    selectedPic,
+    selectedStatus,
+    selectedKategori,
+    todayIso,
+  ]);
 
   const handleExportXlsx = async () => {
     try {
@@ -370,6 +410,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
         selectedPencairan !== 'all' ||
         selectedPic !== 'all' ||
         selectedStatus !== 'all' ||
+        selectedKategori !== 'all' ||
         searchQuery.trim() !== '';
 
       const subScopedRekening =
@@ -441,7 +482,8 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
             )) &&
           (selectedKodeRekening === 'all' ||
             normalizeKodeRekening(s.rekening.kodeRekening) ===
-              normalizeKodeRekening(selectedKodeRekening))
+              normalizeKodeRekening(selectedKodeRekening)) &&
+          (selectedKategori === 'all' || s.kategoriBelanja === selectedKategori)
       );
 
       const activeFilterLabels: string[] = [];
@@ -459,6 +501,17 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
         );
         activeFilterLabels.push(
           `Kode Rekening: ${matchedOpt?.kodeRekening || selectedKodeRekening}`
+        );
+      }
+      if (selectedKategori !== 'all') {
+        activeFilterLabels.push(
+          `Kategori: ${
+            selectedKategori === 'souvenir'
+              ? 'Souvenir/Cendera Mata'
+              : selectedKategori === 'mamin'
+              ? 'Mamin'
+              : 'Reguler'
+          }`
         );
       }
       if (selectedTahun !== 'all') activeFilterLabels.push(`TA ${selectedTahun}`);
@@ -687,7 +740,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
       </div>
 
       {/* Ringkasan Pagu Per Kode Rekening (Dikelompokkan per Sub Kegiatan) */}
-      {rekeningSummaries.length > 0 && (
+      {yearAndSubScopedRekeningSummaries.length > 0 && (
         <div
           data-testid="rekening-summary-panel"
           className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3"
@@ -699,7 +752,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                 Rekap Pagu Per Kode Rekening ({rekeningSummaries.length})
               </span>
               <span className="text-[11px] text-slate-500 tabular-nums">
-                {groupedRekeningSummaries.length} Sub Kegiatan · 1 Kode Rekening = 1 Pagu Anggaran (tidak ditotal ulang per kegiatan)
+                {groupedRekeningSummaries.length} Sub Kegiatan · 1 Kode Rekening = 1 Pagu Anggaran (Pagu Mamin &amp; Souvenir terpisah)
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
@@ -727,9 +780,68 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
             </div>
           </div>
 
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: `Semua (${yearAndSubScopedRekeningSummaries.length})` },
+                  { id: 'mamin', label: `Mamin (${kategoriRekeningTotals.maminCount})` },
+                  {
+                    id: 'souvenir',
+                    label: `Souvenir/Cendera Mata (${kategoriRekeningTotals.souvenirCount})`,
+                  },
+                  { id: 'reguler', label: `Reguler (${kategoriRekeningTotals.regulerCount})` },
+                ] as const
+              ).map((tab) => {
+                const isActiveTab = selectedKategori === tab.id;
+                const activeClasses =
+                  tab.id === 'mamin'
+                    ? 'bg-amber-600 border-amber-600 text-white'
+                    : tab.id === 'souvenir'
+                    ? 'bg-fuchsia-600 border-fuchsia-600 text-white'
+                    : 'bg-slate-900 border-slate-900 text-white';
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`filter-kategori-${tab.id}`}
+                    onClick={() => setSelectedKategori(tab.id)}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
+                      isActiveTab
+                        ? activeClasses
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[10px] tabular-nums">
+              {kategoriRekeningTotals.maminCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                  <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                  Pagu Mamin: {formatRupiah(kategoriRekeningTotals.maminPagu)}
+                </span>
+              )}
+              {kategoriRekeningTotals.souvenirCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-900 font-semibold">
+                  <Gift className="w-3 h-3 text-fuchsia-700 shrink-0" />
+                  Pagu Souvenir/Cendera Mata: {formatRupiah(kategoriRekeningTotals.souvenirPagu)}
+                </span>
+              )}
+            </div>
+          </div>
+
           {showRekeningStrip && (
             <div className="space-y-3">
-              {groupedRekeningSummaries.map((group, groupIdx) => {
+              {groupedRekeningSummaries.length === 0 ? (
+                <div className="p-4 rounded-xl border border-dashed border-slate-300 text-center text-[11px] text-slate-500">
+                  Tidak ada Kode Rekening pada kategori belanja yang dipilih.
+                </div>
+              ) : (
+                groupedRekeningSummaries.map((group, groupIdx) => {
                 const theme =
                   group.groupKey === '__unassigned__'
                     ? UNASSIGNED_SUBKEGIATAN_THEME
@@ -858,9 +970,23 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                               <span className="font-bold text-[11px] text-slate-900 truncate tabular-nums">
                                 {item.rekening.kodeRekening}
                               </span>
-                              <span className="text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded shrink-0 tabular-nums">
-                                TA {item.rekening.tahunAnggaran} · {item.jumlahPaket} keg
-                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {item.kategoriBelanja === 'souvenir' && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-100 border border-fuchsia-300 text-fuchsia-900 text-[9px] font-bold">
+                                    <Gift className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Souvenir/Cendera Mata</span>
+                                  </span>
+                                )}
+                                {item.kategoriBelanja === 'mamin' && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-bold">
+                                    <UtensilsCrossed className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Mamin</span>
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded tabular-nums">
+                                  TA {item.rekening.tahunAnggaran} · {item.jumlahPaket} keg
+                                </span>
+                              </div>
                             </div>
 
                             {/* Sub Kegiatan tepat di bawah Kode Rekening */}
@@ -892,69 +1018,158 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                                 {formatRupiah(Math.abs(item.sisaPagu))}
                               </span>
                             </div>
-                            {item.isMakananMinuman && item.rincianUsage.length > 0 ? (
-                              <div className="space-y-1 text-[10px] tabular-nums bg-amber-50/80 border border-amber-200 rounded-md px-2 py-1.5 text-amber-950">
-                                <div className="flex items-center gap-1 font-bold text-amber-900">
-                                  <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
-                                  <span>Rincian Kuota Mamin ({item.rincianUsage.length} item)</span>
-                                </div>
-                                <div className="space-y-0.5">
-                                  {item.rincianUsage.map((u) => (
+                            {item.isMakananMinuman &&
+                              (() => {
+                                const isSuvenirCard = item.kategoriBelanja === 'souvenir';
+                                const cardUnitLower = isSuvenirCard ? 'unit' : 'pax';
+                                if (item.rincianUsage.length > 0) {
+                                  return (
                                     <div
-                                      key={u.item.id}
-                                      className="flex items-center justify-between gap-1.5 text-[10px] border-t border-amber-200/60 pt-0.5 first:border-t-0 first:pt-0"
-                                    >
-                                      <span className="truncate font-medium text-slate-800">
-                                        {u.item.uraian}
-                                        {typeof u.item.hargaSatuan === 'number'
-                                          ? ` (@ ${formatRupiah(u.item.hargaSatuan)}${
-                                              u.item.ppnPersen ? ` + PPN ${u.item.ppnPersen}%` : ''
-                                            })`
-                                          : ''}
-                                      </span>
-                                      <span
-                                        className={`font-semibold shrink-0 ${
-                                          u.isOverQuota ? 'text-rose-700' : 'text-amber-900'
-                                        }`}
-                                      >
-                                        {u.terpakai.toLocaleString('id-ID')}/
-                                        {u.item.volume.toLocaleString('id-ID')} {u.item.satuan} · Sisa{' '}
-                                        {u.isOverQuota ? '-' : ''}
-                                        {Math.abs(u.sisa).toLocaleString('id-ID')} {u.item.satuan}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                                {item.unmatchedPaxTerpakai > 0 && (
-                                  <div className="text-[9px] text-amber-800 italic">
-                                    Pemakaian paket lain (belum terpetakan):{' '}
-                                    {item.unmatchedPaxTerpakai.toLocaleString('id-ID')} vol
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              item.isMakananMinuman &&
-                              (item.kuotaPax !== undefined || item.totalPaxTerpakai > 0) && (
-                                <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums bg-amber-50/80 border border-amber-200 rounded-md px-2 py-1 text-amber-950">
-                                  <span className="inline-flex items-center gap-1 font-semibold">
-                                    <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
-                                    {item.kuotaPax !== undefined
-                                      ? `Kuota: ${item.totalPaxTerpakai.toLocaleString('id-ID')}/${item.kuotaPax.toLocaleString('id-ID')} pax`
-                                      : `Terpakai: ${item.totalPaxTerpakai.toLocaleString('id-ID')} pax`}
-                                  </span>
-                                  {item.sisaPax !== undefined && (
-                                    <span
-                                      className={`font-bold ${
-                                        item.isOverPax ? 'text-rose-700' : 'text-amber-900'
+                                      className={`space-y-1 text-[10px] tabular-nums rounded-md px-2 py-1.5 border ${
+                                        isSuvenirCard
+                                          ? 'bg-fuchsia-50/80 border-fuchsia-200 text-fuchsia-950'
+                                          : 'bg-amber-50/80 border-amber-200 text-amber-950'
                                       }`}
                                     >
-                                      Sisa: {item.isOverPax ? '-' : ''}
-                                      {Math.abs(item.sisaPax).toLocaleString('id-ID')} pax
-                                    </span>
-                                  )}
-                                </div>
-                              )
-                            )}
+                                      <div
+                                        className={`flex items-center gap-1 font-bold ${
+                                          isSuvenirCard ? 'text-fuchsia-900' : 'text-amber-900'
+                                        }`}
+                                      >
+                                        {isSuvenirCard ? (
+                                          <Gift className="w-3 h-3 text-fuchsia-700 shrink-0" />
+                                        ) : (
+                                          <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                                        )}
+                                        <span>
+                                          {isSuvenirCard
+                                            ? 'Rincian Kuota Souvenir/Cendera Mata'
+                                            : 'Rincian Kuota Mamin'}{' '}
+                                          ({item.rincianUsage.length} item)
+                                        </span>
+                                      </div>
+                                      <div className="space-y-0.5">
+                                        {item.rincianUsage.map((u) => (
+                                          <div
+                                            key={u.item.id}
+                                            className={`flex items-center justify-between gap-1.5 text-[10px] border-t pt-0.5 first:border-t-0 first:pt-0 ${
+                                              isSuvenirCard
+                                                ? 'border-fuchsia-200/60'
+                                                : 'border-amber-200/60'
+                                            }`}
+                                          >
+                                            <span className="truncate font-medium text-slate-800">
+                                              {u.item.uraian}
+                                              {typeof u.item.hargaSatuan === 'number'
+                                                ? ` (@ ${formatRupiah(u.item.hargaSatuan)}${
+                                                    u.item.ppnPersen
+                                                      ? ` + PPN ${u.item.ppnPersen}%`
+                                                      : ''
+                                                  })`
+                                                : ''}
+                                            </span>
+                                            <span
+                                              className={`font-semibold shrink-0 ${
+                                                u.isOverQuota
+                                                  ? 'text-rose-700'
+                                                  : isSuvenirCard
+                                                  ? 'text-fuchsia-900'
+                                                  : 'text-amber-900'
+                                              }`}
+                                            >
+                                              {u.terpakai.toLocaleString('id-ID')}/
+                                              {u.item.volume.toLocaleString('id-ID')}{' '}
+                                              {u.item.satuan} · Sisa {u.isOverQuota ? '-' : ''}
+                                              {Math.abs(u.sisa).toLocaleString('id-ID')}{' '}
+                                              {u.item.satuan}
+                                            </span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                      {item.unmatchedPaxTerpakai > 0 && (
+                                        <div
+                                          className={`text-[9px] italic ${
+                                            isSuvenirCard ? 'text-fuchsia-800' : 'text-amber-800'
+                                          }`}
+                                        >
+                                          Pemakaian paket lain (belum terpetakan):{' '}
+                                          {item.unmatchedPaxTerpakai.toLocaleString('id-ID')} vol
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                }
+                                if (item.kuotaPax !== undefined || item.totalPaxTerpakai > 0) {
+                                  return (
+                                    <div
+                                      className={`flex items-center justify-between gap-2 text-[10px] tabular-nums border rounded-md px-2 py-1 ${
+                                        isSuvenirCard
+                                          ? 'bg-fuchsia-50/80 border-fuchsia-200 text-fuchsia-950'
+                                          : 'bg-amber-50/80 border-amber-200 text-amber-950'
+                                      }`}
+                                    >
+                                      <span className="inline-flex items-center gap-1 font-semibold">
+                                        {isSuvenirCard ? (
+                                          <Gift className="w-3 h-3 text-fuchsia-700 shrink-0" />
+                                        ) : (
+                                          <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                                        )}
+                                        {item.kuotaPax !== undefined
+                                          ? `Kuota: ${item.totalPaxTerpakai.toLocaleString('id-ID')}/${item.kuotaPax.toLocaleString('id-ID')} ${cardUnitLower}`
+                                          : `Terpakai: ${item.totalPaxTerpakai.toLocaleString('id-ID')} ${cardUnitLower}`}
+                                      </span>
+                                      {item.sisaPax !== undefined && (
+                                        <span
+                                          className={`font-bold ${
+                                            item.isOverPax
+                                              ? 'text-rose-700'
+                                              : isSuvenirCard
+                                              ? 'text-fuchsia-900'
+                                              : 'text-amber-900'
+                                          }`}
+                                        >
+                                          Sisa: {item.isOverPax ? '-' : ''}
+                                          {Math.abs(item.sisaPax).toLocaleString('id-ID')} {cardUnitLower}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <div
+                                    className={`space-y-0.5 text-[10px] border rounded-md px-2 py-1.5 ${
+                                      isSuvenirCard
+                                        ? 'bg-fuchsia-50/80 border-fuchsia-200 text-fuchsia-950'
+                                        : 'bg-amber-50/80 border-amber-200 text-amber-950'
+                                    }`}
+                                  >
+                                    <div
+                                      className={`flex items-center gap-1 font-bold ${
+                                        isSuvenirCard ? 'text-fuchsia-900' : 'text-amber-900'
+                                      }`}
+                                    >
+                                      {isSuvenirCard ? (
+                                        <Gift className="w-3 h-3 text-fuchsia-700 shrink-0" />
+                                      ) : (
+                                        <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                                      )}
+                                      <span>
+                                        {isSuvenirCard
+                                          ? 'Rincian Kuota Souvenir/Cendera Mata (Belum Diisi)'
+                                          : 'Rincian Kuota Mamin (Belum Diisi)'}
+                                      </span>
+                                    </div>
+                                    <div
+                                      className={`text-[10px] leading-snug ${
+                                        isSuvenirCard ? 'text-fuchsia-800' : 'text-amber-800'
+                                      }`}
+                                    >
+                                      Lengkapi komponen DPA (volume, satuan, harga SHS &amp; PPN) di{' '}
+                                      <span className="font-semibold">Kelola Kode Rekening</span>.
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                               <div
                                 className={`h-full transition-all ${
@@ -969,7 +1184,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                               Terpakai Kontrak: {formatRupiah(item.totalNilaiKontrak)} (
                               {item.serapanPersen}%)
                               {item.rincianUsage.length === 0 && item.hargaPerPax !== undefined
-                                ? ` · SHS ${formatRupiah(item.hargaPerPax)}/pax`
+                                ? ` · SHS ${formatRupiah(item.hargaPerPax)}/${
+                                    item.kategoriBelanja === 'souvenir' ? 'unit' : 'pax'
+                                  }`
                                 : ''}
                             </div>
                           </button>
@@ -979,7 +1196,8 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                     )}
                   </div>
                 );
-              })}
+              })
+            )}
             </div>
           )}
         </div>
@@ -1216,6 +1434,7 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
               setSelectedPencairan('all');
               setSelectedPic('all');
               setSelectedStatus('all');
+              setSelectedKategori('all');
             }}
             className="text-xs font-semibold text-blue-600 hover:text-blue-800 underline"
           >
@@ -1253,7 +1472,15 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                       ...paket,
                       kodeRekening: paguInfo.kodeRekening || paket.kodeRekening,
                       namaRekening: paguInfo.namaRekening || paket.namaRekening,
+                      kategoriBelanja: paket.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
                     });
+                    const isSuvenirPaket = maminSummary.kategoriBelanja === 'souvenir';
+                    const paketUnitLower = isSuvenirPaket ? 'unit' : 'pax';
+                    const hasMaminDetails =
+                      maminSummary.rincianItems.length > 0 ||
+                      maminSummary.jumlahPax !== undefined ||
+                      maminSummary.hargaPerPax !== undefined ||
+                      maminSummary.hargaRealisasi !== undefined;
                     const sharedCount = sharedCountByDedupeKey.get(paguInfo.dedupeKey) || 1;
                     const statusColor =
                       progress.overallStatus === 'selesai'
@@ -1289,93 +1516,128 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                               {paket.pekerjaan}
                             </div>
                           )}
-                          {maminSummary.isActive &&
-                            (maminSummary.rincianItems.length > 0 ||
-                              maminSummary.jumlahPax !== undefined ||
-                              maminSummary.hargaPerPax !== undefined ||
-                              maminSummary.hargaRealisasi !== undefined) && (
-                              <div className="mt-1.5 p-1.5 rounded-lg bg-amber-50/70 border border-amber-200 text-[10px] text-amber-950 space-y-0.5 tabular-nums">
-                                <div className="font-bold flex items-center gap-1 text-amber-800">
+                          {maminSummary.isActive && (
+                            <div
+                              className={`mt-1.5 p-1.5 rounded-lg border text-[10px] space-y-0.5 tabular-nums ${
+                                isSuvenirPaket
+                                  ? 'bg-fuchsia-50/70 border-fuchsia-200 text-fuchsia-950'
+                                  : 'bg-amber-50/70 border-amber-200 text-amber-950'
+                              }`}
+                            >
+                              <div
+                                className={`font-bold flex items-center gap-1 ${
+                                  isSuvenirPaket ? 'text-fuchsia-800' : 'text-amber-800'
+                                }`}
+                              >
+                                {isSuvenirPaket ? (
+                                  <Gift className="w-3 h-3 shrink-0" />
+                                ) : (
                                   <UtensilsCrossed className="w-3 h-3 shrink-0" />
-                                  <span>Makanan &amp; Minuman (At Cost)</span>
-                                </div>
-                                {maminSummary.rincianItems.length > 0 ? (
-                                  <>
-                                    <div className="space-y-0.5">
-                                      {maminSummary.rincianItems
-                                        .filter((ri) => ri.volume > 0 || ri.uraian)
-                                        .map((ri) => (
-                                          <div key={ri.id} className="leading-tight text-slate-800">
-                                            <span className="font-semibold">{ri.uraian}</span>
-                                            {ri.spesifikasi ? (
-                                              <span className="text-slate-500"> ({ri.spesifikasi})</span>
-                                            ) : null}
-                                            :{' '}
-                                            <span className="font-semibold text-amber-950">
-                                              {ri.volume.toLocaleString('id-ID')} {ri.satuan}
-                                            </span>
-                                            {typeof ri.hargaSatuan === 'number'
-                                              ? ` × ${formatRupiah(ri.hargaSatuan)}`
-                                              : ''}
-                                            {typeof ri.hargaRealisasi === 'number'
-                                              ? ` · Real: ${formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))} (@ ${formatRupiah(ri.hargaRealisasi)})`
-                                              : ''}
-                                          </div>
-                                        ))}
-                                    </div>
-                                    {(maminSummary.estimasiTotal !== undefined ||
-                                      maminSummary.hargaRealisasi !== undefined) && (
-                                      <div className="pt-0.5 border-t border-amber-200/70 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                        {maminSummary.estimasiTotal !== undefined && (
-                                          <span className="text-slate-700 font-medium">
-                                            Est. {formatRupiah(maminSummary.estimasiTotal)}
-                                          </span>
-                                        )}
-                                        {maminSummary.hargaRealisasi !== undefined && (
+                                )}
+                                <span>
+                                  {isSuvenirPaket
+                                    ? 'Souvenir/Cendera Mata (At Cost)'
+                                    : 'Makanan & Minuman (At Cost)'}
+                                </span>
+                              </div>
+                              {maminSummary.rincianItems.length > 0 ? (
+                                <>
+                                  <div className="space-y-0.5">
+                                    {maminSummary.rincianItems
+                                      .filter((ri) => ri.volume > 0 || ri.uraian)
+                                      .map((ri) => (
+                                        <div key={ri.id} className="leading-tight text-slate-800">
+                                          <span className="font-semibold">{ri.uraian}</span>
+                                          {ri.spesifikasi ? (
+                                            <span className="text-slate-500"> ({ri.spesifikasi})</span>
+                                          ) : null}
+                                          :{' '}
                                           <span
-                                            className={`font-bold ${
-                                              maminSummary.melebihiEstimasi ||
-                                              maminSummary.melebihiHargaPerPax
-                                                ? 'text-rose-700'
-                                                : 'text-emerald-700'
+                                            className={`font-semibold ${
+                                              isSuvenirPaket ? 'text-fuchsia-950' : 'text-amber-950'
                                             }`}
                                           >
-                                            Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
+                                            {ri.volume.toLocaleString('id-ID')} {ri.satuan}
                                           </span>
-                                        )}
-                                      </div>
-                                    )}
-                                  </>
-                                ) : (
-                                  <>
-                                    {maminSummary.jumlahPax !== undefined &&
-                                      maminSummary.hargaPerPax !== undefined && (
-                                        <div className="font-medium text-slate-800">
-                                          {maminSummary.jumlahPax.toLocaleString('id-ID')} pax ×{' '}
-                                          {formatRupiah(maminSummary.hargaPerPax)}/pax
-                                          {maminSummary.estimasiTotal !== undefined
-                                            ? ` (Est. ${formatRupiah(maminSummary.estimasiTotal)})`
+                                          {typeof ri.hargaSatuan === 'number'
+                                            ? ` × ${formatRupiah(ri.hargaSatuan)}${
+                                                ri.ppnPersen ? ` + PPN ${ri.ppnPersen}%` : ''
+                                              }`
+                                            : ''}
+                                          {typeof ri.hargaRealisasi === 'number'
+                                            ? ` · Real: ${formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))} (@ ${formatRupiah(ri.hargaRealisasi)})`
                                             : ''}
                                         </div>
+                                      ))}
+                                  </div>
+                                  {(maminSummary.estimasiTotal !== undefined ||
+                                    maminSummary.hargaRealisasi !== undefined) && (
+                                    <div
+                                      className={`pt-0.5 border-t flex flex-wrap items-center gap-x-2 gap-y-0.5 ${
+                                        isSuvenirPaket
+                                          ? 'border-fuchsia-200/70'
+                                          : 'border-amber-200/70'
+                                      }`}
+                                    >
+                                      {maminSummary.estimasiTotal !== undefined && (
+                                        <span className="text-slate-700 font-medium">
+                                          Est. {formatRupiah(maminSummary.estimasiTotal)}
+                                        </span>
                                       )}
-                                    {maminSummary.hargaRealisasi !== undefined && (
-                                      <div
-                                        className={`font-bold ${
-                                          maminSummary.melebihiEstimasi
-                                            ? 'text-rose-700'
-                                            : 'text-emerald-700'
-                                        }`}
-                                      >
-                                        Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
-                                        {maminSummary.realisasiPerPax !== undefined
-                                          ? ` (${formatRupiah(maminSummary.realisasiPerPax)}/pax)`
+                                      {maminSummary.hargaRealisasi !== undefined && (
+                                        <span
+                                          className={`font-bold ${
+                                            maminSummary.melebihiEstimasi ||
+                                            maminSummary.melebihiHargaPerPax
+                                              ? 'text-rose-700'
+                                              : 'text-emerald-700'
+                                          }`}
+                                        >
+                                          Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              ) : hasMaminDetails ? (
+                                <>
+                                  {maminSummary.jumlahPax !== undefined &&
+                                    maminSummary.hargaPerPax !== undefined && (
+                                      <div className="font-medium text-slate-800">
+                                        {maminSummary.jumlahPax.toLocaleString('id-ID')} {paketUnitLower} ×{' '}
+                                        {formatRupiah(maminSummary.hargaPerPax)}/{paketUnitLower}
+                                        {maminSummary.estimasiTotal !== undefined
+                                          ? ` (Est. ${formatRupiah(maminSummary.estimasiTotal)})`
                                           : ''}
                                       </div>
                                     )}
-                                  </>
-                                )}
-                              </div>
-                            )}
+                                  {maminSummary.hargaRealisasi !== undefined && (
+                                    <div
+                                      className={`font-bold ${
+                                        maminSummary.melebihiEstimasi
+                                          ? 'text-rose-700'
+                                          : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
+                                      {maminSummary.realisasiPerPax !== undefined
+                                        ? ` (${formatRupiah(maminSummary.realisasiPerPax)}/${paketUnitLower})`
+                                        : ''}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <div
+                                  className={`leading-snug ${
+                                    isSuvenirPaket ? 'text-fuchsia-800' : 'text-amber-800'
+                                  }`}
+                                >
+                                  Belum ada rincian volume &amp; realisasi At Cost · Klik{' '}
+                                  <span className="font-semibold">Edit</span> untuk mengisi.
+                                </div>
+                              )}
+                            </div>
+                          )}
                           {(paket.kodeRup || paket.nomorKontrak || paket.penyedia || paket.picNama) && (
                             <div className="text-[10px] text-slate-500 mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5">
                               {paket.kodeRup && (
@@ -1697,7 +1959,15 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                 ...paket,
                 kodeRekening: paguInfo.kodeRekening || paket.kodeRekening,
                 namaRekening: paguInfo.namaRekening || paket.namaRekening,
+                kategoriBelanja: paket.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
               });
+              const isSuvenirPaket = maminSummary.kategoriBelanja === 'souvenir';
+              const paketUnitLower = isSuvenirPaket ? 'unit' : 'pax';
+              const hasMaminDetails =
+                maminSummary.rincianItems.length > 0 ||
+                maminSummary.jumlahPax !== undefined ||
+                maminSummary.hargaPerPax !== undefined ||
+                maminSummary.hargaRealisasi !== undefined;
               const sharedCount = sharedCountByDedupeKey.get(paguInfo.dedupeKey) || 1;
               return (
                 <div
@@ -1718,93 +1988,128 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                       {paket.pekerjaan && (
                         <div className="text-slate-800 font-medium mt-0.5">{paket.pekerjaan}</div>
                       )}
-                      {maminSummary.isActive &&
-                        (maminSummary.rincianItems.length > 0 ||
-                          maminSummary.jumlahPax !== undefined ||
-                          maminSummary.hargaPerPax !== undefined ||
-                          maminSummary.hargaRealisasi !== undefined) && (
-                          <div className="mt-1.5 p-2 rounded-lg bg-amber-50/70 border border-amber-200 text-[11px] text-amber-950 space-y-0.5 tabular-nums">
-                            <div className="font-bold flex items-center gap-1 text-amber-800">
+                      {maminSummary.isActive && (
+                        <div
+                          className={`mt-1.5 p-2 rounded-lg border text-[11px] space-y-0.5 tabular-nums ${
+                            isSuvenirPaket
+                              ? 'bg-fuchsia-50/70 border-fuchsia-200 text-fuchsia-950'
+                              : 'bg-amber-50/70 border-amber-200 text-amber-950'
+                          }`}
+                        >
+                          <div
+                            className={`font-bold flex items-center gap-1 ${
+                              isSuvenirPaket ? 'text-fuchsia-800' : 'text-amber-800'
+                            }`}
+                          >
+                            {isSuvenirPaket ? (
+                              <Gift className="w-3 h-3 shrink-0" />
+                            ) : (
                               <UtensilsCrossed className="w-3 h-3 shrink-0" />
-                              <span>Makanan &amp; Minuman (At Cost)</span>
-                            </div>
-                            {maminSummary.rincianItems.length > 0 ? (
-                              <>
-                                <div className="space-y-0.5">
-                                  {maminSummary.rincianItems
-                                    .filter((ri) => ri.volume > 0 || ri.uraian)
-                                    .map((ri) => (
-                                      <div key={ri.id} className="text-slate-800">
-                                        <span className="font-semibold">{ri.uraian}</span>
-                                        {ri.spesifikasi ? (
-                                          <span className="text-slate-500"> ({ri.spesifikasi})</span>
-                                        ) : null}
-                                        :{' '}
-                                        <span className="font-semibold text-amber-950">
-                                          {ri.volume.toLocaleString('id-ID')} {ri.satuan}
-                                        </span>
-                                        {typeof ri.hargaSatuan === 'number'
-                                          ? ` × ${formatRupiah(ri.hargaSatuan)}`
-                                          : ''}
-                                        {typeof ri.hargaRealisasi === 'number'
-                                          ? ` · Real: ${formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))} (@ ${formatRupiah(ri.hargaRealisasi)})`
-                                          : ''}
-                                      </div>
-                                    ))}
-                                </div>
-                                {(maminSummary.estimasiTotal !== undefined ||
-                                  maminSummary.hargaRealisasi !== undefined) && (
-                                  <div className="pt-0.5 border-t border-amber-200/70 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    {maminSummary.estimasiTotal !== undefined && (
-                                      <span className="text-slate-700 font-medium">
-                                        Est. {formatRupiah(maminSummary.estimasiTotal)}
-                                      </span>
-                                    )}
-                                    {maminSummary.hargaRealisasi !== undefined && (
+                            )}
+                            <span>
+                              {isSuvenirPaket
+                                ? 'Souvenir/Cendera Mata (At Cost)'
+                                : 'Makanan & Minuman (At Cost)'}
+                            </span>
+                          </div>
+                          {maminSummary.rincianItems.length > 0 ? (
+                            <>
+                              <div className="space-y-0.5">
+                                {maminSummary.rincianItems
+                                  .filter((ri) => ri.volume > 0 || ri.uraian)
+                                  .map((ri) => (
+                                    <div key={ri.id} className="text-slate-800">
+                                      <span className="font-semibold">{ri.uraian}</span>
+                                      {ri.spesifikasi ? (
+                                        <span className="text-slate-500"> ({ri.spesifikasi})</span>
+                                      ) : null}
+                                      :{' '}
                                       <span
-                                        className={`font-bold ${
-                                          maminSummary.melebihiEstimasi ||
-                                          maminSummary.melebihiHargaPerPax
-                                            ? 'text-rose-700'
-                                            : 'text-emerald-700'
+                                        className={`font-semibold ${
+                                          isSuvenirPaket ? 'text-fuchsia-950' : 'text-amber-950'
                                         }`}
                                       >
-                                        Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
+                                        {ri.volume.toLocaleString('id-ID')} {ri.satuan}
                                       </span>
-                                    )}
-                                  </div>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                {maminSummary.jumlahPax !== undefined &&
-                                  maminSummary.hargaPerPax !== undefined && (
-                                    <div className="text-slate-800">
-                                      {maminSummary.jumlahPax.toLocaleString('id-ID')} pax ×{' '}
-                                      {formatRupiah(maminSummary.hargaPerPax)}/pax
-                                      {maminSummary.estimasiTotal !== undefined
-                                        ? ` · Est. ${formatRupiah(maminSummary.estimasiTotal)}`
+                                      {typeof ri.hargaSatuan === 'number'
+                                        ? ` × ${formatRupiah(ri.hargaSatuan)}${
+                                            ri.ppnPersen ? ` + PPN ${ri.ppnPersen}%` : ''
+                                          }`
+                                        : ''}
+                                      {typeof ri.hargaRealisasi === 'number'
+                                        ? ` · Real: ${formatRupiah(Math.round(ri.volume * ri.hargaRealisasi))} (@ ${formatRupiah(ri.hargaRealisasi)})`
                                         : ''}
                                     </div>
+                                  ))}
+                              </div>
+                              {(maminSummary.estimasiTotal !== undefined ||
+                                maminSummary.hargaRealisasi !== undefined) && (
+                                <div
+                                  className={`pt-0.5 border-t flex flex-wrap items-center gap-x-2 gap-y-0.5 ${
+                                    isSuvenirPaket
+                                      ? 'border-fuchsia-200/70'
+                                      : 'border-amber-200/70'
+                                  }`}
+                                >
+                                  {maminSummary.estimasiTotal !== undefined && (
+                                    <span className="text-slate-700 font-medium">
+                                      Est. {formatRupiah(maminSummary.estimasiTotal)}
+                                    </span>
                                   )}
-                                {maminSummary.hargaRealisasi !== undefined && (
-                                  <div
-                                    className={`font-bold ${
-                                      maminSummary.melebihiEstimasi
-                                        ? 'text-rose-700'
-                                        : 'text-emerald-700'
-                                    }`}
-                                  >
-                                    Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
-                                    {maminSummary.realisasiPerPax !== undefined
-                                      ? ` (${formatRupiah(maminSummary.realisasiPerPax)}/pax)`
+                                  {maminSummary.hargaRealisasi !== undefined && (
+                                    <span
+                                      className={`font-bold ${
+                                        maminSummary.melebihiEstimasi ||
+                                        maminSummary.melebihiHargaPerPax
+                                          ? 'text-rose-700'
+                                          : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          ) : hasMaminDetails ? (
+                            <>
+                              {maminSummary.jumlahPax !== undefined &&
+                                maminSummary.hargaPerPax !== undefined && (
+                                  <div className="text-slate-800">
+                                    {maminSummary.jumlahPax.toLocaleString('id-ID')} {paketUnitLower} ×{' '}
+                                    {formatRupiah(maminSummary.hargaPerPax)}/{paketUnitLower}
+                                    {maminSummary.estimasiTotal !== undefined
+                                      ? ` · Est. ${formatRupiah(maminSummary.estimasiTotal)}`
                                       : ''}
                                   </div>
                                 )}
-                              </>
-                            )}
-                          </div>
-                        )}
+                              {maminSummary.hargaRealisasi !== undefined && (
+                                <div
+                                  className={`font-bold ${
+                                    maminSummary.melebihiEstimasi
+                                      ? 'text-rose-700'
+                                      : 'text-emerald-700'
+                                  }`}
+                                >
+                                  Realisasi: {formatRupiah(maminSummary.hargaRealisasi)}
+                                  {maminSummary.realisasiPerPax !== undefined
+                                    ? ` (${formatRupiah(maminSummary.realisasiPerPax)}/${paketUnitLower})`
+                                    : ''}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <div
+                              className={`leading-snug ${
+                                isSuvenirPaket ? 'text-fuchsia-800' : 'text-amber-800'
+                              }`}
+                            >
+                              Belum ada rincian volume &amp; realisasi At Cost · Klik{' '}
+                              <span className="font-semibold">Edit</span> untuk mengisi.
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <span
                       className={`text-[11px] font-bold shrink-0 ${

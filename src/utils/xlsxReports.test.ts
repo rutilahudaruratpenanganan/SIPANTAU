@@ -364,3 +364,93 @@ test('Agenda Rekap XLSX produces F4 landscape, 1 cm margins, KOP, events, and TT
   assert.match(sheet1, /Kec\. Bojongloa Kidul/);
   assert.match(sheet1, /Yuliani, ST/);
 });
+
+test('Pekerjaan Rekap & Kartu Kendali XLSX memisahkan Souvenir/Cendera Mata dengan label tepat dan style tdFuchsia (#FFFDF4FF)', async () => {
+  const todayIso = '2026-04-20';
+  const rekSouvenir: RekeningAnggaran = {
+    id: 'rek-suv-xlsx',
+    kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00035',
+    uraian: 'Belanja Alat/Bahan untuk Kegiatan Kantor- Souvenir/Cendera Mata',
+    tahunAnggaran: 2026,
+    paguAnggaran: 39_849_000,
+    subKegiatan: 'Koordinasi & Sinkronisasi',
+    isMakananMinuman: true,
+    kategoriBelanja: 'souvenir',
+    maminRincian: [
+      {
+        id: 'mrs-1',
+        uraian: 'Goodie Bag',
+        spesifikasi: 'Souvenir berlogo',
+        volume: 359,
+        satuan: 'Buah',
+        hargaSatuan: 100_000,
+        ppnPersen: 11,
+      },
+    ],
+    dibuatOlehId: 'u-1',
+    dibuatOlehNama: 'Yuliani, ST',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  const pktSouvenir: PaketPekerjaan = {
+    ...SAMPLE_PAKET[0],
+    id: 'pkt-suv-xlsx',
+    rekeningId: rekSouvenir.id,
+    kodeRekening: rekSouvenir.kodeRekening,
+    namaRekening: rekSouvenir.uraian,
+    pekerjaan: 'Pengadaan Goodie Bag FGD',
+    nilaiAnggaran: 39_849_000,
+    nilaiKontrak: 22_200_000,
+    isMakananMinuman: true,
+    kategoriBelanja: 'souvenir',
+    maminPemakaian: [
+      {
+        id: 'mps-1',
+        rekeningRincianId: 'mrs-1',
+        uraian: 'Goodie Bag',
+        spesifikasi: 'Souvenir berlogo',
+        volume: 200,
+        satuan: 'Buah',
+        hargaSatuan: 100_000,
+        ppnPersen: 11,
+        hargaRealisasi: 111_000,
+      },
+    ],
+  };
+
+  const stats = calculatePekerjaanStats([pktSouvenir], todayIso, [rekSouvenir], {
+    includeAllMasterRekening: true,
+  });
+  const rekapSheets = buildPekerjaanRekapXlsxSheets({
+    items: [pktSouvenir],
+    rekeningList: [rekSouvenir],
+    pejabatConfig: SAMPLE_PEJABAT,
+    todayIso,
+    stats,
+    tahunSummaries: summarizePaketByTahunAnggaran([pktSouvenir], todayIso, [rekSouvenir]),
+    rekeningSummaries: summarizeRekeningAnggaran([rekSouvenir], [pktSouvenir], todayIso),
+    jenisSummaries: summarizePaketByJenis([pktSouvenir], todayIso, [rekSouvenir]),
+    printedDateText: '20 April 2026',
+  });
+  const rekapBytes = await buildXlsxUint8Array(rekapSheets);
+  const rekapUnzip = await unzipSheetXml(rekapBytes);
+  assert.match(rekapUnzip.sheet1, /Souvenir\/Cendera Mata \(At Cost\):/);
+  assert.doesNotMatch(rekapUnzip.sheet1, /Mamin \(At Cost\):/);
+
+  const kartuSheets = buildPekerjaanKartuXlsxSheets({
+    items: [pktSouvenir],
+    rekeningList: [rekSouvenir],
+    pejabatConfig: SAMPLE_PEJABAT,
+    todayIso,
+    includeTahapan: false,
+    includeTtd: false,
+    printedDateText: '20 April 2026',
+  });
+  const kartuBytes = await buildXlsxUint8Array(kartuSheets);
+  const kartuUnzip = await unzipSheetXml(kartuBytes);
+  assert.match(kartuUnzip.styles, /rgb="FFFDF4FF"/);
+  assert.match(kartuUnzip.sheet1, /Rincian Souvenir\/Cendera Mata \(At Cost \/ SHS\)/);
+  assert.match(kartuUnzip.sheet1, /s="45"/);
+});
+

@@ -22,6 +22,7 @@ import {
   AkunKredensial,
   DokumenFile,
   JenisPelaksanaan,
+  KategoriBelanjaStored,
   NotifikasiDisposisi,
   NotifikasiJenis,
   PaketMaminPemakaianItem,
@@ -1594,6 +1595,12 @@ function docToPaketPekerjaan(id: string, data: Record<string, unknown>): PaketPe
   const rawMaminPemakaian = Array.isArray(data.maminPemakaian)
     ? (data.maminPemakaian as Record<string, unknown>[])
     : [];
+  const parsedKategoriBelanja: KategoriBelanjaStored | undefined =
+    data.isMakananMinuman === false
+      ? undefined
+      : data.kategoriBelanja === 'mamin' || data.kategoriBelanja === 'souvenir'
+      ? data.kategoriBelanja
+      : undefined;
   const parsedMaminPemakaian: PaketMaminPemakaianItem[] = rawMaminPemakaian
     .slice(0, LIMITS.MAX_MAMIN_RINCIAN)
     .map((mi, idx) => ({
@@ -1602,7 +1609,7 @@ function docToPaketPekerjaan(id: string, data: Record<string, unknown>): PaketPe
       uraian: String(mi.uraian || ''),
       spesifikasi: (mi.spesifikasi as string | undefined) || undefined,
       volume: typeof mi.volume === 'number' ? mi.volume : 0,
-      satuan: String(mi.satuan || 'Pax'),
+      satuan: String(mi.satuan || (parsedKategoriBelanja === 'souvenir' ? 'Buah' : 'Pax')),
       hargaSatuan: typeof mi.hargaSatuan === 'number' ? mi.hargaSatuan : undefined,
       ppnPersen: typeof mi.ppnPersen === 'number' && mi.ppnPersen > 0 ? mi.ppnPersen : undefined,
       hargaRealisasi: typeof mi.hargaRealisasi === 'number' ? mi.hargaRealisasi : undefined,
@@ -1626,6 +1633,7 @@ function docToPaketPekerjaan(id: string, data: Record<string, unknown>): PaketPe
     nilaiKontrak: typeof data.nilaiKontrak === 'number' ? data.nilaiKontrak : undefined,
     isMakananMinuman:
       typeof data.isMakananMinuman === 'boolean' ? data.isMakananMinuman : undefined,
+    kategoriBelanja: parsedKategoriBelanja,
     jumlahPax: typeof data.jumlahPax === 'number' ? data.jumlahPax : undefined,
     hargaPerPax: typeof data.hargaPerPax === 'number' ? data.hargaPerPax : undefined,
     hargaRealisasi:
@@ -1690,10 +1698,19 @@ export interface RekeningAnggaranMutationPayload {
   tahunAnggaran: number;
   paguAnggaran: number;
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   maminRincian?: RekeningMaminItem[];
   catatan?: string;
+}
+
+function sanitizeKategoriBelanja(
+  raw: unknown,
+  isMakananMinuman?: boolean
+): KategoriBelanjaStored | undefined {
+  if (isMakananMinuman === false) return undefined;
+  return raw === 'mamin' || raw === 'souvenir' ? raw : undefined;
 }
 
 function clampPpnPersen(val: unknown): number | undefined {
@@ -1703,7 +1720,8 @@ function clampPpnPersen(val: unknown): number | undefined {
 }
 
 function sanitizeRekeningMaminRincian(
-  items?: RekeningMaminItem[]
+  items?: RekeningMaminItem[],
+  defaultSatuan: string = 'Pax'
 ): RekeningMaminItem[] {
   if (!Array.isArray(items) || items.length === 0) return [];
   const sanitized: RekeningMaminItem[] = [];
@@ -1715,7 +1733,7 @@ function sanitizeRekeningMaminRincian(
         ? Math.max(0, Math.min(1_000_000, Math.round(raw.volume)))
         : 0;
     if (!cleanUraian || cleanVol < 0) continue;
-    const cleanSatuan = clampStr(raw.satuan, LIMITS.MAMIN_SATUAN) || 'Pax';
+    const cleanSatuan = clampStr(raw.satuan, LIMITS.MAMIN_SATUAN) || defaultSatuan;
     const cleanSpek = clampStr(raw.spesifikasi, LIMITS.MAMIN_SPESIFIKASI);
     const rawHarga = clampMoney(raw.hargaSatuan);
     const cleanHarga =
@@ -1736,7 +1754,8 @@ function sanitizeRekeningMaminRincian(
 }
 
 function sanitizePaketMaminPemakaian(
-  items?: PaketMaminPemakaianItem[]
+  items?: PaketMaminPemakaianItem[],
+  defaultSatuan: string = 'Pax'
 ): PaketMaminPemakaianItem[] {
   if (!Array.isArray(items) || items.length === 0) return [];
   const sanitized: PaketMaminPemakaianItem[] = [];
@@ -1748,7 +1767,7 @@ function sanitizePaketMaminPemakaian(
         ? Math.max(0, Math.min(1_000_000, Math.round(raw.volume)))
         : 0;
     if (!cleanUraian || cleanVol < 1) continue;
-    const cleanSatuan = clampStr(raw.satuan, LIMITS.MAMIN_SATUAN) || 'Pax';
+    const cleanSatuan = clampStr(raw.satuan, LIMITS.MAMIN_SATUAN) || defaultSatuan;
     const cleanSpek = clampStr(raw.spesifikasi, LIMITS.MAMIN_SPESIFIKASI);
     const cleanRekItemId = clampStr(raw.rekeningRincianId, LIMITS.ID);
     const rawHarga = clampMoney(raw.hargaSatuan);
@@ -1774,14 +1793,19 @@ function sanitizePaketMaminPemakaian(
 
 function sanitizeRekeningMaminFields(input: RekeningAnggaranMutationPayload): {
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   maminRincian?: RekeningMaminItem[];
 } {
   const isMakananMinuman =
     typeof input.isMakananMinuman === 'boolean' ? input.isMakananMinuman : undefined;
+  const kategoriBelanja = sanitizeKategoriBelanja(input.kategoriBelanja, isMakananMinuman);
+  const defaultSatuan = kategoriBelanja === 'souvenir' ? 'Buah' : 'Pax';
   const cleanRincian =
-    isMakananMinuman !== false ? sanitizeRekeningMaminRincian(input.maminRincian) : [];
+    isMakananMinuman !== false
+      ? sanitizeRekeningMaminRincian(input.maminRincian, defaultSatuan)
+      : [];
   const rincianSumVol = cleanRincian.reduce((s, r) => s + r.volume, 0);
   const jumlahPax =
     cleanRincian.length > 0
@@ -1804,6 +1828,7 @@ function sanitizeRekeningMaminFields(input: RekeningAnggaranMutationPayload): {
       : undefined;
   return {
     isMakananMinuman,
+    kategoriBelanja,
     jumlahPax,
     hargaPerPax,
     maminRincian: cleanRincian.length > 0 ? cleanRincian : undefined,
@@ -1814,6 +1839,12 @@ function docToRekeningAnggaran(
   id: string,
   data: Record<string, unknown>
 ): RekeningAnggaran {
+  const parsedKategoriBelanja: KategoriBelanjaStored | undefined =
+    data.isMakananMinuman === false
+      ? undefined
+      : data.kategoriBelanja === 'mamin' || data.kategoriBelanja === 'souvenir'
+      ? data.kategoriBelanja
+      : undefined;
   const rawRincian = Array.isArray(data.maminRincian)
     ? (data.maminRincian as Record<string, unknown>[])
     : [];
@@ -1824,7 +1855,7 @@ function docToRekeningAnggaran(
       uraian: String(ri.uraian || ''),
       spesifikasi: (ri.spesifikasi as string | undefined) || undefined,
       volume: typeof ri.volume === 'number' ? ri.volume : 0,
-      satuan: String(ri.satuan || 'Pax'),
+      satuan: String(ri.satuan || (parsedKategoriBelanja === 'souvenir' ? 'Buah' : 'Pax')),
       hargaSatuan: typeof ri.hargaSatuan === 'number' ? ri.hargaSatuan : undefined,
       ppnPersen: typeof ri.ppnPersen === 'number' && ri.ppnPersen > 0 ? ri.ppnPersen : undefined,
     }))
@@ -1842,6 +1873,7 @@ function docToRekeningAnggaran(
     paguAnggaran: typeof data.paguAnggaran === 'number' ? data.paguAnggaran : 0,
     isMakananMinuman:
       typeof data.isMakananMinuman === 'boolean' ? data.isMakananMinuman : undefined,
+    kategoriBelanja: parsedKategoriBelanja,
     jumlahPax: typeof data.jumlahPax === 'number' ? data.jumlahPax : undefined,
     hargaPerPax: typeof data.hargaPerPax === 'number' ? data.hargaPerPax : undefined,
     maminRincian: parsedRincian.length > 0 ? parsedRincian : undefined,
@@ -2156,6 +2188,9 @@ export async function createRekeningAnggaranDb(
   if (mamin.isMakananMinuman !== undefined) {
     payload.isMakananMinuman = mamin.isMakananMinuman;
   }
+  if (mamin.kategoriBelanja !== undefined) {
+    payload.kategoriBelanja = mamin.kategoriBelanja;
+  }
   if (mamin.jumlahPax !== undefined) {
     payload.jumlahPax = mamin.jumlahPax;
   }
@@ -2180,6 +2215,7 @@ export async function createRekeningAnggaranDb(
       tahunAnggaran: cleanTahun,
       paguAnggaran: cleanPagu,
       isMakananMinuman: mamin.isMakananMinuman,
+      kategoriBelanja: mamin.kategoriBelanja,
       jumlahPax: mamin.jumlahPax,
       hargaPerPax: mamin.hargaPerPax,
       maminRincian: mamin.maminRincian,
@@ -2245,6 +2281,9 @@ export async function createRekeningAnggaranBatchDb(
         if (mamin.isMakananMinuman !== undefined) {
           payload.isMakananMinuman = mamin.isMakananMinuman;
         }
+        if (mamin.kategoriBelanja !== undefined) {
+          payload.kategoriBelanja = mamin.kategoriBelanja;
+        }
         if (mamin.jumlahPax !== undefined) {
           payload.jumlahPax = mamin.jumlahPax;
         }
@@ -2267,6 +2306,7 @@ export async function createRekeningAnggaranBatchDb(
           tahunAnggaran: cleanTahun,
           paguAnggaran: cleanPagu,
           isMakananMinuman: mamin.isMakananMinuman,
+          kategoriBelanja: mamin.kategoriBelanja,
           jumlahPax: mamin.jumlahPax,
           hargaPerPax: mamin.hargaPerPax,
           maminRincian: mamin.maminRincian,
@@ -2312,6 +2352,8 @@ export async function updateRekeningAnggaranDb(
       paguAnggaran: cleanPagu,
       isMakananMinuman:
         mamin.isMakananMinuman !== undefined ? mamin.isMakananMinuman : deleteField(),
+      kategoriBelanja:
+        mamin.kategoriBelanja !== undefined ? mamin.kategoriBelanja : deleteField(),
       jumlahPax: mamin.jumlahPax !== undefined ? mamin.jumlahPax : deleteField(),
       hargaPerPax: mamin.hargaPerPax !== undefined ? mamin.hargaPerPax : deleteField(),
       maminRincian: mamin.maminRincian ? mamin.maminRincian : deleteField(),
@@ -2365,6 +2407,7 @@ export interface PaketPekerjaanMutationPayload {
   hps?: number;
   nilaiKontrak?: number;
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   hargaRealisasi?: number;
@@ -2393,6 +2436,7 @@ function clampMoney(val: number | undefined): number | undefined {
 
 function sanitizePaketMaminFields(input: PaketPekerjaanMutationPayload): {
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   hargaRealisasi?: number;
@@ -2400,8 +2444,12 @@ function sanitizePaketMaminFields(input: PaketPekerjaanMutationPayload): {
 } {
   const isMakananMinuman =
     typeof input.isMakananMinuman === 'boolean' ? input.isMakananMinuman : undefined;
+  const kategoriBelanja = sanitizeKategoriBelanja(input.kategoriBelanja, isMakananMinuman);
+  const defaultSatuan = kategoriBelanja === 'souvenir' ? 'Buah' : 'Pax';
   const cleanPemakaian =
-    isMakananMinuman !== false ? sanitizePaketMaminPemakaian(input.maminPemakaian) : [];
+    isMakananMinuman !== false
+      ? sanitizePaketMaminPemakaian(input.maminPemakaian, defaultSatuan)
+      : [];
   const sumVol = cleanPemakaian.reduce((s, r) => s + r.volume, 0);
   const jumlahPax =
     cleanPemakaian.length > 0
@@ -2438,6 +2486,7 @@ function sanitizePaketMaminFields(input: PaketPekerjaanMutationPayload): {
       : undefined;
   return {
     isMakananMinuman,
+    kategoriBelanja,
     jumlahPax,
     hargaPerPax,
     hargaRealisasi,
@@ -2505,6 +2554,9 @@ export async function createPaketPekerjaanDb(
   }
   if (mamin.isMakananMinuman !== undefined) {
     payload.isMakananMinuman = mamin.isMakananMinuman;
+  }
+  if (mamin.kategoriBelanja !== undefined) {
+    payload.kategoriBelanja = mamin.kategoriBelanja;
   }
   if (mamin.jumlahPax !== undefined) {
     payload.jumlahPax = mamin.jumlahPax;
@@ -2613,6 +2665,8 @@ export async function updatePaketPekerjaanDb(
     nilaiKontrak: cleanNilaiKontrak !== undefined ? cleanNilaiKontrak : deleteField(),
     isMakananMinuman:
       mamin.isMakananMinuman !== undefined ? mamin.isMakananMinuman : deleteField(),
+    kategoriBelanja:
+      mamin.kategoriBelanja !== undefined ? mamin.kategoriBelanja : deleteField(),
     jumlahPax: mamin.jumlahPax !== undefined ? mamin.jumlahPax : deleteField(),
     hargaPerPax: mamin.hargaPerPax !== undefined ? mamin.hargaPerPax : deleteField(),
     hargaRealisasi:

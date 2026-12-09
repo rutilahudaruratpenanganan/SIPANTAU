@@ -20,6 +20,7 @@ import {
 } from './xlsxBuilder.ts';
 import {
   calculatePekerjaanStats,
+  computeItemSubtotalWithPpn,
   computePaketProgress,
   formatRupiah,
   formatTanggalDdMmYyyy,
@@ -307,25 +308,33 @@ function buildMaminPaketLines(paket: PaketPekerjaan, paguInfo: ReturnType<typeof
     ...paket,
     kodeRekening: paguInfo.kodeRekening || paket.kodeRekening,
     namaRekening: paguInfo.namaRekening || paket.namaRekening,
+    kategoriBelanja: paket.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
   });
 
-  if (
-    !maminInfo.isActive ||
-    (maminInfo.rincianItems.length === 0 &&
-      maminInfo.jumlahPax === undefined &&
-      maminInfo.hargaPerPax === undefined &&
-      maminInfo.hargaRealisasi === undefined)
-  ) {
+  if (!maminInfo.isActive) {
     return [];
   }
 
-  const lines: string[] = ['Mamin (At Cost):'];
+  const isSuvenir = maminInfo.kategoriBelanja === 'souvenir';
+  const unitLabel = isSuvenir ? 'unit' : 'pax';
+  const titleLine = isSuvenir ? 'Souvenir/Cendera Mata (At Cost):' : 'Mamin (At Cost):';
+  const hasDetails =
+    maminInfo.rincianItems.length > 0 ||
+    maminInfo.jumlahPax !== undefined ||
+    maminInfo.hargaPerPax !== undefined ||
+    maminInfo.hargaRealisasi !== undefined;
+
+  if (!hasDetails) {
+    return [titleLine, '• Belum ada rincian volume & realisasi At Cost'];
+  }
+
+  const lines: string[] = [titleLine];
   if (maminInfo.rincianItems.length > 0) {
     for (const ri of maminInfo.rincianItems) {
       if (ri.volume <= 0 && !ri.uraian) continue;
       let line = `• ${ri.uraian}${ri.spesifikasi ? ` (${ri.spesifikasi})` : ''}: ${ri.volume.toLocaleString('id-ID')} ${ri.satuan}`;
       if (typeof ri.hargaSatuan === 'number') {
-        line += ` × ${formatRupiah(ri.hargaSatuan)}`;
+        line += ` × ${formatRupiah(ri.hargaSatuan)}${ri.ppnPersen ? ` + PPN ${ri.ppnPersen}%` : ''}`;
       }
       if (typeof ri.hargaRealisasi === 'number') {
         line += ` · Real: ${formatRupiah(ri.hargaRealisasi)}`;
@@ -346,7 +355,7 @@ function buildMaminPaketLines(paket: PaketPekerjaan, paguInfo: ReturnType<typeof
     const parts: string[] = [];
     if (maminInfo.jumlahPax !== undefined && maminInfo.hargaPerPax !== undefined) {
       parts.push(
-        `${maminInfo.jumlahPax.toLocaleString('id-ID')} pax × ${formatRupiah(maminInfo.hargaPerPax)}/pax`
+        `${maminInfo.jumlahPax.toLocaleString('id-ID')} ${unitLabel} × ${formatRupiah(maminInfo.hargaPerPax)}/${unitLabel}`
       );
     }
     if (maminInfo.estimasiTotal !== undefined) {
@@ -356,7 +365,7 @@ function buildMaminPaketLines(paket: PaketPekerjaan, paguInfo: ReturnType<typeof
       parts.push(
         `Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}${
           maminInfo.realisasiPerPax !== undefined
-            ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/pax)`
+            ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/${unitLabel})`
             : ''
         }`
       );
@@ -498,7 +507,9 @@ export function buildPekerjaanRekapXlsxSheets(
           for (const u of row.rincianUsage) {
             let line = `• ${u.item.uraian}${u.item.spesifikasi ? ` (${u.item.spesifikasi})` : ''}: ${u.terpakai.toLocaleString('id-ID')}/${u.item.volume.toLocaleString('id-ID')} ${u.item.satuan}`;
             if (typeof u.item.hargaSatuan === 'number') {
-              line += ` @ ${formatRupiah(u.item.hargaSatuan)}`;
+              line += ` @ ${formatRupiah(u.item.hargaSatuan)}${
+                u.item.ppnPersen ? ` + PPN ${u.item.ppnPersen}%` : ''
+              }`;
             }
             line += ` · Sisa ${u.isOverQuota ? '-' : ''}${Math.abs(u.sisa).toLocaleString('id-ID')} ${u.item.satuan}`;
             uraianLines.push(line);
@@ -507,21 +518,31 @@ export function buildPekerjaanRekapXlsxSheets(
           row.isMakananMinuman &&
           (row.kuotaPax !== undefined || row.totalPaxTerpakai > 0)
         ) {
+          const isSuvenirRow = row.kategoriBelanja === 'souvenir';
+          const prefixLabel = isSuvenirRow ? 'Souvenir/Cendera Mata' : 'Mamin';
+          const unitFallback = isSuvenirRow ? 'unit' : 'pax';
           const mParts: string[] = [
             row.kuotaPax !== undefined
-              ? `Mamin: Kuota ${row.kuotaPax.toLocaleString('id-ID')} pax`
-              : 'Mamin: Tanpa kuota batas',
+              ? `${prefixLabel}: Kuota ${row.kuotaPax.toLocaleString('id-ID')} ${unitFallback}`
+              : `${prefixLabel}: Tanpa kuota batas`,
           ];
           if (row.hargaPerPax !== undefined) {
-            mParts[0] += ` @ ${formatRupiah(row.hargaPerPax)}/pax`;
+            mParts[0] += ` @ ${formatRupiah(row.hargaPerPax)}/${unitFallback}`;
           }
-          mParts.push(`Terpakai ${row.totalPaxTerpakai.toLocaleString('id-ID')} pax`);
+          mParts.push(`Terpakai ${row.totalPaxTerpakai.toLocaleString('id-ID')} ${unitFallback}`);
           if (row.sisaPax !== undefined) {
             mParts.push(
-              `Sisa ${row.isOverPax ? '-' : ''}${Math.abs(row.sisaPax).toLocaleString('id-ID')} pax`
+              `Sisa ${row.isOverPax ? '-' : ''}${Math.abs(row.sisaPax).toLocaleString('id-ID')} ${unitFallback}`
             );
           }
           uraianLines.push(mParts.join(' · '));
+        } else if (row.isMakananMinuman) {
+          const isSuvenirRow = row.kategoriBelanja === 'souvenir';
+          uraianLines.push(
+            isSuvenirRow
+              ? 'Souvenir/Cendera Mata (At Cost): Rincian kuota DPA belum diisi'
+              : 'Mamin (At Cost): Rincian kuota DPA belum diisi'
+          );
         }
 
         pushSpannedRow(ctx, [
@@ -816,6 +837,7 @@ export function buildPekerjaanKartuXlsxSheets(
       ...paket,
       kodeRekening: paguInfo.kodeRekening || paket.kodeRekening,
       namaRekening: paguInfo.namaRekening || paket.namaRekening,
+      kategoriBelanja: paket.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
     });
 
     appendKopHeader(
@@ -906,15 +928,22 @@ export function buildPekerjaanKartuXlsxSheets(
       },
     ]);
 
+    const isSuvenirKartu = maminInfo.kategoriBelanja === 'souvenir';
+    const maminStyle: XlsxStyleKey = isSuvenirKartu ? 'tdFuchsia' : 'tdAmber';
+    const unitKartu = isSuvenirKartu ? 'unit' : 'pax';
     if (maminInfo.isActive && maminInfo.rincianItems.length > 0) {
       const mLines = maminInfo.rincianItems
         .filter((ri) => ri.volume > 0 || ri.uraian)
         .map((ri) => {
           let line = `• ${ri.uraian}${ri.spesifikasi ? ` (${ri.spesifikasi})` : ''}: ${ri.volume.toLocaleString('id-ID')} ${ri.satuan}`;
           if (typeof ri.hargaSatuan === 'number') {
-            line += ` × ${formatRupiah(ri.hargaSatuan)}`;
+            line += ` × ${formatRupiah(ri.hargaSatuan)}${
+              ri.ppnPersen ? ` + PPN ${ri.ppnPersen}%` : ''
+            }`;
             if (ri.volume > 0) {
-              line += ` (Est. ${formatRupiah(Math.round(ri.volume * ri.hargaSatuan))})`;
+              line += ` (Est. ${formatRupiah(
+                computeItemSubtotalWithPpn(ri.volume, ri.hargaSatuan, ri.ppnPersen)
+              )})`;
             }
           }
           if (typeof ri.hargaRealisasi === 'number') {
@@ -939,8 +968,10 @@ export function buildPekerjaanKartuXlsxSheets(
         {
           startCol: 1,
           endCol: 2,
-          value: 'Rincian Makanan & Minuman (At Cost / SHS)',
-          style: 'tdAmber',
+          value: isSuvenirKartu
+            ? 'Rincian Souvenir/Cendera Mata (At Cost / SHS)'
+            : 'Rincian Makanan & Minuman (At Cost / SHS)',
+          style: maminStyle,
         },
         {
           startCol: 3,
@@ -957,9 +988,9 @@ export function buildPekerjaanKartuXlsxSheets(
     ) {
       const leftMamin =
         maminInfo.jumlahPax !== undefined && maminInfo.hargaPerPax !== undefined
-          ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} pax × ${formatRupiah(
+          ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} ${unitKartu} × ${formatRupiah(
               maminInfo.hargaPerPax
-            )}/pax${
+            )}/${unitKartu}${
               maminInfo.estimasiTotal !== undefined
                 ? ` = ${formatRupiah(maminInfo.estimasiTotal)}`
                 : ''
@@ -969,15 +1000,39 @@ export function buildPekerjaanKartuXlsxSheets(
         maminInfo.hargaRealisasi !== undefined
           ? `${formatRupiah(maminInfo.hargaRealisasi)}${
               maminInfo.realisasiPerPax !== undefined
-                ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/pax)`
+                ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/${unitKartu})`
                 : ''
             }`
           : '-';
       pushSpannedRow(ctx, [
-        { startCol: 1, endCol: 2, value: 'Rincian Makanan & Minuman (SHS)', style: 'tdAmber' },
+        {
+          startCol: 1,
+          endCol: 2,
+          value: isSuvenirKartu
+            ? 'Rincian Souvenir/Cendera Mata (SHS)'
+            : 'Rincian Makanan & Minuman (SHS)',
+          style: maminStyle,
+        },
         { startCol: 3, endCol: 4, value: leftMamin, style: 'kartuSpecValue' },
-        { startCol: 5, endCol: 5, value: 'Harga Realisasi (At Cost)', style: 'tdAmber' },
+        { startCol: 5, endCol: 5, value: 'Harga Realisasi (At Cost)', style: maminStyle },
         { startCol: 6, endCol: 7, value: rightMamin, style: 'tdEmerald' },
+      ]);
+    } else if (maminInfo.isActive) {
+      pushSpannedRow(ctx, [
+        {
+          startCol: 1,
+          endCol: 2,
+          value: isSuvenirKartu
+            ? 'Rincian Souvenir/Cendera Mata (At Cost)'
+            : 'Rincian Makanan & Minuman (At Cost)',
+          style: maminStyle,
+        },
+        {
+          startCol: 3,
+          endCol: 7,
+          value: 'Belum ada rincian volume & realisasi At Cost (lengkapi melalui Edit Kegiatan).',
+          style: 'kartuSpecValue',
+        },
       ]);
     }
 

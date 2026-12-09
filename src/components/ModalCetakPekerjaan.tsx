@@ -4,12 +4,15 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  Gift,
   Printer,
   RotateCcw,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import {
   JenisPelaksanaan,
+  KategoriBelanjaKhusus,
   MekanismePencairan,
   PaketPekerjaan,
   PejabatConfig,
@@ -37,6 +40,7 @@ import {
   getAvailablePicNames,
   getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
+  getPaketKategoriBelanja,
   getPaketTahunAnggaran,
   getTodayLocalIso,
   matchesSubKegiatanFilter,
@@ -62,6 +66,7 @@ export interface ModalCetakPekerjaanInitialState {
   subKegiatan?: string | 'all';
   kodeRekening?: string | 'all';
   tahunAnggaran?: number | 'all';
+  kategoriBelanja?: KategoriBelanjaKhusus | 'all';
   jenisPelaksanaan?: JenisPelaksanaan | 'all';
   skemaKontrak?: SkemaKontrak | 'all';
   skemaPembayaran?: SkemaPembayaran | 'all';
@@ -100,6 +105,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
   const [subKegiatan, setSubKegiatan] = useState<string | 'all'>('all');
   const [kodeRekening, setKodeRekening] = useState<string | 'all'>('all');
   const [tahunAnggaran, setTahunAnggaran] = useState<number | 'all'>('all');
+  const [kategoriBelanja, setKategoriBelanja] = useState<KategoriBelanjaKhusus | 'all'>('all');
   const [jenisPelaksanaan, setJenisPelaksanaan] = useState<JenisPelaksanaan | 'all'>('all');
   const [skemaKontrak, setSkemaKontrak] = useState<SkemaKontrak | 'all'>('all');
   const [skemaPembayaran, setSkemaPembayaran] = useState<SkemaPembayaran | 'all'>('all');
@@ -119,6 +125,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     setSubKegiatan(initialState?.subKegiatan ?? 'all');
     setKodeRekening(initialState?.kodeRekening ?? 'all');
     setTahunAnggaran(initialState?.tahunAnggaran ?? 'all');
+    setKategoriBelanja(initialState?.kategoriBelanja ?? 'all');
     setJenisPelaksanaan(initialState?.jenisPelaksanaan ?? 'all');
     setSkemaKontrak(initialState?.skemaKontrak ?? 'all');
     setSkemaPembayaran(initialState?.skemaPembayaran ?? 'all');
@@ -150,45 +157,55 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     [paketList, rekeningList, tahunAnggaran, subKegiatan, subKegiatanList]
   );
 
-  const filteredList = useMemo(
-    () =>
-      filterPaketPekerjaan(
-        paketList,
-        {
-          subKegiatan,
-          subKegiatanList,
-          kodeRekening,
-          tahunAnggaran,
-          jenisPelaksanaan,
-          skemaKontrak,
-          skemaPembayaran,
-          statusPencairan,
-          mekanismePencairan,
-          status: statusPaket,
-          picNama,
-          searchQuery,
-        },
-        todayIso,
-        rekeningList
-      ),
-    [
+  const filteredList = useMemo(() => {
+    const base = filterPaketPekerjaan(
       paketList,
-      rekeningList,
-      subKegiatanList,
-      subKegiatan,
-      kodeRekening,
-      tahunAnggaran,
-      jenisPelaksanaan,
-      skemaKontrak,
-      skemaPembayaran,
-      statusPencairan,
-      mekanismePencairan,
-      statusPaket,
-      picNama,
-      searchQuery,
+      {
+        subKegiatan,
+        subKegiatanList,
+        kodeRekening,
+        tahunAnggaran,
+        jenisPelaksanaan,
+        skemaKontrak,
+        skemaPembayaran,
+        statusPencairan,
+        mekanismePencairan,
+        status: statusPaket,
+        picNama,
+        searchQuery,
+      },
       todayIso,
-    ]
-  );
+      rekeningList
+    );
+    if (kategoriBelanja === 'all') return base;
+    return base.filter((item) => {
+      const paguInfo = resolvePaketPaguInfo(item, rekeningList);
+      const resolvedKat = getPaketKategoriBelanja({
+        ...item,
+        kodeRekening: paguInfo.kodeRekening || item.kodeRekening,
+        namaRekening: paguInfo.namaRekening || item.namaRekening,
+        kategoriBelanja: item.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
+      });
+      return resolvedKat === kategoriBelanja;
+    });
+  }, [
+    paketList,
+    rekeningList,
+    subKegiatanList,
+    subKegiatan,
+    kodeRekening,
+    tahunAnggaran,
+    kategoriBelanja,
+    jenisPelaksanaan,
+    skemaKontrak,
+    skemaPembayaran,
+    statusPencairan,
+    mekanismePencairan,
+    statusPaket,
+    picNama,
+    searchQuery,
+    todayIso,
+  ]);
 
   const printableKartuList = useMemo(() => {
     if (selectedPaketId !== 'all') {
@@ -200,6 +217,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
 
   const hasNonYearNonSubFilters =
     kodeRekening !== 'all' ||
+    kategoriBelanja !== 'all' ||
     jenisPelaksanaan !== 'all' ||
     skemaKontrak !== 'all' ||
     skemaPembayaran !== 'all' ||
@@ -280,6 +298,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
         (s) =>
           (includeAllScopedMasterRekening || s.jumlahPaket > 0) &&
           (tahunAnggaran === 'all' || s.rekening.tahunAnggaran === tahunAnggaran) &&
+          (kategoriBelanja === 'all' || s.kategoriBelanja === kategoriBelanja) &&
           (subKegiatan === 'all' ||
             matchesSubKegiatanFilter(
               {
@@ -299,6 +318,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
       todayIso,
       subKegiatanList,
       tahunAnggaran,
+      kategoriBelanja,
       subKegiatan,
       kodeRekening,
       includeAllScopedMasterRekening,
@@ -319,6 +339,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     subKegiatan !== 'all' ||
     kodeRekening !== 'all' ||
     tahunAnggaran !== 'all' ||
+    kategoriBelanja !== 'all' ||
     jenisPelaksanaan !== 'all' ||
     skemaKontrak !== 'all' ||
     skemaPembayaran !== 'all' ||
@@ -334,6 +355,7 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     setSubKegiatan('all');
     setKodeRekening('all');
     setTahunAnggaran('all');
+    setKategoriBelanja('all');
     setJenisPelaksanaan('all');
     setSkemaKontrak('all');
     setSkemaPembayaran('all');
@@ -407,6 +429,9 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
     );
   }
   if (tahunAnggaran !== 'all') activeFilterLabels.push(`TA ${tahunAnggaran}`);
+  if (kategoriBelanja === 'mamin') activeFilterLabels.push('Kategori: Makanan & Minuman (Mamin)');
+  if (kategoriBelanja === 'souvenir') activeFilterLabels.push('Kategori: Souvenir/Cendera Mata');
+  if (kategoriBelanja === 'reguler') activeFilterLabels.push('Kategori: Belanja Reguler');
   if (jenisPelaksanaan !== 'all') activeFilterLabels.push(`Pelaksanaan: ${jenisPelaksanaan}`);
   if (skemaKontrak !== 'all') activeFilterLabels.push(`Skema Kontrak: ${skemaKontrak}`);
   if (skemaPembayaran !== 'all') activeFilterLabels.push(`Pembayaran: ${skemaPembayaran}`);
@@ -662,7 +687,73 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
             </div>
           </div>
 
-          {/* Preset Quick Filter Chips */}
+          {/* Category Filter Chips + Preset Quick Filter Chips */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-600 mr-1">Kategori:</span>
+            <button
+              type="button"
+              data-testid="cetak-kategori-filter-all"
+              onClick={() => {
+                setSelectedPaketId('all');
+                setKategoriBelanja('all');
+              }}
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                kategoriBelanja === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+            >
+              Semua Kategori
+            </button>
+            <button
+              type="button"
+              data-testid="cetak-kategori-filter-mamin"
+              onClick={() => {
+                setSelectedPaketId('all');
+                setKategoriBelanja('mamin');
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                kategoriBelanja === 'mamin'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+              }`}
+            >
+              <UtensilsCrossed className="w-3 h-3" />
+              <span>Mamin</span>
+            </button>
+            <button
+              type="button"
+              data-testid="cetak-kategori-filter-souvenir"
+              onClick={() => {
+                setSelectedPaketId('all');
+                setKategoriBelanja('souvenir');
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                kategoriBelanja === 'souvenir'
+                  ? 'bg-fuchsia-700 text-white border-fuchsia-700'
+                  : 'bg-fuchsia-50 text-fuchsia-900 border-fuchsia-300 hover:bg-fuchsia-100'
+              }`}
+            >
+              <Gift className="w-3 h-3" />
+              <span>Souvenir/Cendera Mata</span>
+            </button>
+            <button
+              type="button"
+              data-testid="cetak-kategori-filter-reguler"
+              onClick={() => {
+                setSelectedPaketId('all');
+                setKategoriBelanja('reguler');
+              }}
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                kategoriBelanja === 'reguler'
+                  ? 'bg-slate-700 text-white border-slate-700'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+            >
+              Belanja Reguler
+            </button>
+          </div>
+
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-semibold text-slate-600 mr-1">Filter Cepat:</span>
             {(
@@ -1091,7 +1182,10 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-300">
-                            {rekeningPrintSummaries.map((row) => (
+                            {rekeningPrintSummaries.map((row) => {
+                              const isSuvenirRow = row.kategoriBelanja === 'souvenir';
+                              const unitFallback = isSuvenirRow ? 'unit' : 'pax';
+                              return (
                               <tr key={row.rekening.id}>
                                 <td className="border-r border-slate-800 py-1.5 px-2.5">
                                   <div>
@@ -1101,7 +1195,11 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                     — <span className="text-slate-700">{row.rekening.uraian}</span>
                                   </div>
                                   {row.isMakananMinuman && row.rincianUsage.length > 0 ? (
-                                    <div className="text-[9px] text-amber-900 mt-0.5 tabular-nums space-y-0.5">
+                                    <div
+                                      className={`text-[9px] mt-0.5 tabular-nums space-y-0.5 ${
+                                        isSuvenirRow ? 'text-fuchsia-900' : 'text-amber-900'
+                                      }`}
+                                    >
                                       {row.rincianUsage.map((u) => (
                                         <div key={u.item.id}>
                                           • {u.item.uraian}
@@ -1125,21 +1223,34 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                         </div>
                                       ))}
                                     </div>
+                                  ) : row.isMakananMinuman &&
+                                    (row.kuotaPax !== undefined || row.totalPaxTerpakai > 0) ? (
+                                    <div
+                                      className={`text-[9px] mt-0.5 tabular-nums ${
+                                        isSuvenirRow ? 'text-fuchsia-900' : 'text-amber-900'
+                                      }`}
+                                    >
+                                      {isSuvenirRow ? 'Souvenir/Cendera Mata' : 'Mamin'}:{' '}
+                                      {row.kuotaPax !== undefined
+                                        ? `Kuota ${row.kuotaPax.toLocaleString('id-ID')} ${unitFallback}`
+                                        : 'Tanpa kuota batas'}
+                                      {row.hargaPerPax !== undefined
+                                        ? ` @ ${formatRupiah(row.hargaPerPax)}/${unitFallback}`
+                                        : ''}
+                                      {` · Terpakai ${row.totalPaxTerpakai.toLocaleString('id-ID')} ${unitFallback}`}
+                                      {row.sisaPax !== undefined
+                                        ? ` · Sisa ${row.isOverPax ? '-' : ''}${Math.abs(row.sisaPax).toLocaleString('id-ID')} ${unitFallback}`
+                                        : ''}
+                                    </div>
                                   ) : (
-                                    row.isMakananMinuman &&
-                                    (row.kuotaPax !== undefined || row.totalPaxTerpakai > 0) && (
-                                      <div className="text-[9px] text-amber-900 mt-0.5 tabular-nums">
-                                        Mamin:{' '}
-                                        {row.kuotaPax !== undefined
-                                          ? `Kuota ${row.kuotaPax.toLocaleString('id-ID')} pax`
-                                          : 'Tanpa kuota batas'}
-                                        {row.hargaPerPax !== undefined
-                                          ? ` @ ${formatRupiah(row.hargaPerPax)}/pax`
-                                          : ''}
-                                        {` · Terpakai ${row.totalPaxTerpakai.toLocaleString('id-ID')} pax`}
-                                        {row.sisaPax !== undefined
-                                          ? ` · Sisa ${row.isOverPax ? '-' : ''}${Math.abs(row.sisaPax).toLocaleString('id-ID')} pax`
-                                          : ''}
+                                    row.isMakananMinuman && (
+                                      <div
+                                        className={`text-[9px] mt-0.5 italic ${
+                                          isSuvenirRow ? 'text-fuchsia-900' : 'text-amber-900'
+                                        }`}
+                                      >
+                                        {isSuvenirRow ? 'Souvenir/Cendera Mata' : 'Mamin'} (At Cost):
+                                        Rincian kuota DPA belum diisi.
                                       </div>
                                     )
                                   )}
@@ -1168,7 +1279,8 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                   {row.serapanPersen}%
                                 </td>
                               </tr>
-                            ))}
+                            );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -1233,7 +1345,16 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                         ...paket,
                         kodeRekening: paguInfo.kodeRekening || paket.kodeRekening,
                         namaRekening: paguInfo.namaRekening || paket.namaRekening,
+                        kategoriBelanja:
+                          paket.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
                       });
+                      const isSuvenirPaket = maminInfo.kategoriBelanja === 'souvenir';
+                      const unitLabel = isSuvenirPaket ? 'unit' : 'pax';
+                      const hasMaminDetails =
+                        maminInfo.rincianItems.length > 0 ||
+                        maminInfo.jumlahPax !== undefined ||
+                        maminInfo.hargaPerPax !== undefined ||
+                        maminInfo.hargaRealisasi !== undefined;
                       const sharedCount = sharedCountByDedupeKey.get(paguInfo.dedupeKey) || 1;
                       return (
                         <React.Fragment key={paket.id}>
@@ -1258,68 +1379,94 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                   {paket.pekerjaan}
                                 </div>
                               )}
-                              {maminInfo.isActive &&
-                                (maminInfo.rincianItems.length > 0 ||
-                                  maminInfo.jumlahPax !== undefined ||
-                                  maminInfo.hargaPerPax !== undefined ||
-                                  maminInfo.hargaRealisasi !== undefined) && (
-                                  <div className="mt-1 px-1.5 py-0.5 bg-amber-50 border border-amber-300 text-[9px] text-slate-900 tabular-nums space-y-0.5">
-                                    <div className="font-bold text-amber-900">
-                                      Mamin (At Cost):
-                                    </div>
-                                    {maminInfo.rincianItems.length > 0 ? (
-                                      <>
-                                        {maminInfo.rincianItems
-                                          .filter((ri) => ri.volume > 0 || ri.uraian)
-                                          .map((ri) => (
-                                            <div key={ri.id}>
-                                              • <span className="font-semibold">{ri.uraian}</span>
-                                              {ri.spesifikasi ? ` (${ri.spesifikasi})` : ''}:{' '}
-                                              {ri.volume.toLocaleString('id-ID')} {ri.satuan}
-                                              {typeof ri.hargaSatuan === 'number'
-                                                ? ` × ${formatRupiah(ri.hargaSatuan)}`
-                                                : ''}
-                                              {typeof ri.hargaRealisasi === 'number'
-                                                ? ` · Real: ${formatRupiah(ri.hargaRealisasi)}`
-                                                : ''}
-                                            </div>
-                                          ))}
-                                        {(maminInfo.estimasiTotal !== undefined ||
-                                          maminInfo.hargaRealisasi !== undefined) && (
-                                          <div className="font-semibold text-slate-800">
-                                            {maminInfo.estimasiTotal !== undefined
-                                              ? `Est. ${formatRupiah(maminInfo.estimasiTotal)}`
+                              {maminInfo.isActive && (
+                                <div
+                                  className={`mt-1 px-1.5 py-0.5 border text-[9px] text-slate-900 tabular-nums space-y-0.5 ${
+                                    isSuvenirPaket
+                                      ? 'bg-fuchsia-50 border-fuchsia-300'
+                                      : 'bg-amber-50 border-amber-300'
+                                  }`}
+                                >
+                                  <div
+                                    className={`font-bold flex items-center gap-1 ${
+                                      isSuvenirPaket ? 'text-fuchsia-900' : 'text-amber-900'
+                                    }`}
+                                  >
+                                    {isSuvenirPaket ? (
+                                      <Gift className="w-3 h-3 shrink-0" />
+                                    ) : (
+                                      <UtensilsCrossed className="w-3 h-3 shrink-0" />
+                                    )}
+                                    <span>
+                                      {isSuvenirPaket
+                                        ? 'Souvenir/Cendera Mata (At Cost):'
+                                        : 'Mamin (At Cost):'}
+                                    </span>
+                                  </div>
+                                  {maminInfo.rincianItems.length > 0 ? (
+                                    <>
+                                      {maminInfo.rincianItems
+                                        .filter((ri) => ri.volume > 0 || ri.uraian)
+                                        .map((ri) => (
+                                          <div key={ri.id}>
+                                            • <span className="font-semibold">{ri.uraian}</span>
+                                            {ri.spesifikasi ? ` (${ri.spesifikasi})` : ''}:{' '}
+                                            {ri.volume.toLocaleString('id-ID')} {ri.satuan}
+                                            {typeof ri.hargaSatuan === 'number'
+                                              ? ` × ${formatRupiah(ri.hargaSatuan)}${
+                                                  ri.ppnPersen ? ` + PPN ${ri.ppnPersen}%` : ''
+                                                }`
                                               : ''}
-                                            {maminInfo.estimasiTotal !== undefined &&
-                                            maminInfo.hargaRealisasi !== undefined
-                                              ? ' · '
-                                              : ''}
-                                            {maminInfo.hargaRealisasi !== undefined
-                                              ? `Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}`
+                                            {typeof ri.hargaRealisasi === 'number'
+                                              ? ` · Real: ${formatRupiah(ri.hargaRealisasi)}`
                                               : ''}
                                           </div>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <div>
-                                        {maminInfo.jumlahPax !== undefined &&
-                                        maminInfo.hargaPerPax !== undefined
-                                          ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} pax × ${formatRupiah(maminInfo.hargaPerPax)}/pax`
-                                          : ''}
-                                        {maminInfo.estimasiTotal !== undefined
-                                          ? ` · Est. ${formatRupiah(maminInfo.estimasiTotal)}`
-                                          : ''}
-                                        {maminInfo.hargaRealisasi !== undefined
-                                          ? ` · Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}${
-                                              maminInfo.realisasiPerPax !== undefined
-                                                ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/pax)`
-                                                : ''
-                                            }`
-                                          : ''}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
+                                        ))}
+                                      {(maminInfo.estimasiTotal !== undefined ||
+                                        maminInfo.hargaRealisasi !== undefined) && (
+                                        <div className="font-semibold text-slate-800">
+                                          {maminInfo.estimasiTotal !== undefined
+                                            ? `Est. ${formatRupiah(maminInfo.estimasiTotal)}`
+                                            : ''}
+                                          {maminInfo.estimasiTotal !== undefined &&
+                                          maminInfo.hargaRealisasi !== undefined
+                                            ? ' · '
+                                            : ''}
+                                          {maminInfo.hargaRealisasi !== undefined
+                                            ? `Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}`
+                                            : ''}
+                                        </div>
+                                      )}
+                                    </>
+                                  ) : hasMaminDetails ? (
+                                    <div>
+                                      {maminInfo.jumlahPax !== undefined &&
+                                      maminInfo.hargaPerPax !== undefined
+                                        ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} ${unitLabel} × ${formatRupiah(maminInfo.hargaPerPax)}/${unitLabel}`
+                                        : ''}
+                                      {maminInfo.estimasiTotal !== undefined
+                                        ? ` · Est. ${formatRupiah(maminInfo.estimasiTotal)}`
+                                        : ''}
+                                      {maminInfo.hargaRealisasi !== undefined
+                                        ? ` · Realisasi: ${formatRupiah(maminInfo.hargaRealisasi)}${
+                                            maminInfo.realisasiPerPax !== undefined
+                                              ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/${unitLabel})`
+                                              : ''
+                                          }`
+                                        : ''}
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className={`italic ${
+                                        isSuvenirPaket ? 'text-fuchsia-900' : 'text-amber-900'
+                                      }`}
+                                    >
+                                      Belum ada rincian volume &amp; realisasi At Cost · Lengkapi di
+                                      Edit Kegiatan.
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                               {(paket.kodeRup || paket.nomorKontrak || paket.penyedia) && (
                                 <div className="text-[9px] text-slate-600 font-mono mt-0.5">
                                   {[
@@ -1536,7 +1683,11 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                   ...paket,
                   kodeRekening: paguInfo.kodeRekening || paket.kodeRekening,
                   namaRekening: paguInfo.namaRekening || paket.namaRekening,
+                  kategoriBelanja:
+                    paket.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
                 });
+                const isSuvenirKartu = maminInfo.kategoriBelanja === 'souvenir';
+                const unitKartu = isSuvenirKartu ? 'unit' : 'pax';
 
                 return (
                   <div
@@ -1635,13 +1786,34 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                         </tr>
                         {maminInfo.isActive && maminInfo.rincianItems.length > 0 ? (
                           <tr>
-                            <td className="border border-slate-800 p-2 font-bold bg-amber-50 align-top">
-                              Rincian Makanan &amp; Minuman (At Cost / SHS)
+                            <td
+                              className={`border border-slate-800 p-2 font-bold align-top ${
+                                isSuvenirKartu
+                                  ? 'bg-fuchsia-50 text-fuchsia-950'
+                                  : 'bg-amber-50 text-amber-950'
+                              }`}
+                            >
+                              <span className="inline-flex items-start gap-1">
+                                {isSuvenirKartu ? (
+                                  <Gift className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                ) : (
+                                  <UtensilsCrossed className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                )}
+                                <span>
+                                  {isSuvenirKartu
+                                    ? 'Rincian Souvenir/Cendera Mata (At Cost / SHS)'
+                                    : 'Rincian Makanan & Minuman (At Cost / SHS)'}
+                                </span>
+                              </span>
                             </td>
                             <td colSpan={3} className="border border-slate-800 p-2 tabular-nums">
                               <table className="w-full border-collapse border border-slate-300 text-[10px]">
                                 <thead>
-                                  <tr className="bg-amber-50/70 font-bold text-slate-800">
+                                  <tr
+                                    className={`font-bold text-slate-800 ${
+                                      isSuvenirKartu ? 'bg-fuchsia-50/70' : 'bg-amber-50/70'
+                                    }`}
+                                  >
                                     <th className="border border-slate-300 px-2 py-1 text-left">
                                       Uraian &amp; Spesifikasi
                                     </th>
@@ -1729,7 +1901,9 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                         colSpan={3}
                                         className="border border-slate-300 px-2 py-1 text-right"
                                       >
-                                        Total Rincian Mamin
+                                        {isSuvenirKartu
+                                          ? 'Total Rincian Souvenir/Cendera Mata'
+                                          : 'Total Rincian Mamin'}
                                       </td>
                                       <td className="border border-slate-300 px-2 py-1 text-right">
                                         {maminInfo.estimasiTotal !== undefined
@@ -1747,36 +1921,91 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                               </table>
                             </td>
                           </tr>
-                        ) : (
-                          maminInfo.isActive &&
+                        ) : maminInfo.isActive &&
                           (maminInfo.jumlahPax !== undefined ||
                             maminInfo.hargaPerPax !== undefined ||
-                            maminInfo.hargaRealisasi !== undefined) && (
+                            maminInfo.hargaRealisasi !== undefined) ? (
+                          <tr>
+                            <td
+                              className={`border border-slate-800 p-2 font-bold ${
+                                isSuvenirKartu
+                                  ? 'bg-fuchsia-50 text-fuchsia-950'
+                                  : 'bg-amber-50 text-amber-950'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1">
+                                {isSuvenirKartu ? (
+                                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span>
+                                  {isSuvenirKartu
+                                    ? 'Rincian Souvenir/Cendera Mata (SHS)'
+                                    : 'Rincian Makanan & Minuman (SHS)'}
+                                </span>
+                              </span>
+                            </td>
+                            <td className="border border-slate-800 p-2 font-medium tabular-nums">
+                              {maminInfo.jumlahPax !== undefined &&
+                              maminInfo.hargaPerPax !== undefined
+                                ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} ${unitKartu} × ${formatRupiah(maminInfo.hargaPerPax)}/${unitKartu}${
+                                    maminInfo.estimasiTotal !== undefined
+                                      ? ` = ${formatRupiah(maminInfo.estimasiTotal)}`
+                                      : ''
+                                  }`
+                                : '-'}
+                            </td>
+                            <td
+                              className={`border border-slate-800 p-2 font-bold ${
+                                isSuvenirKartu
+                                  ? 'bg-fuchsia-50 text-fuchsia-950'
+                                  : 'bg-amber-50 text-amber-950'
+                              }`}
+                            >
+                              Harga Realisasi (At Cost)
+                            </td>
+                            <td className="border border-slate-800 p-2 font-bold text-emerald-800 tabular-nums">
+                              {maminInfo.hargaRealisasi !== undefined
+                                ? `${formatRupiah(maminInfo.hargaRealisasi)}${
+                                    maminInfo.realisasiPerPax !== undefined
+                                      ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/${unitKartu})`
+                                      : ''
+                                  }`
+                                : '-'}
+                            </td>
+                          </tr>
+                        ) : (
+                          maminInfo.isActive && (
                             <tr>
-                              <td className="border border-slate-800 p-2 font-bold bg-amber-50">
-                                Rincian Makanan &amp; Minuman (SHS)
+                              <td
+                                className={`border border-slate-800 p-2 font-bold ${
+                                  isSuvenirKartu
+                                    ? 'bg-fuchsia-50 text-fuchsia-950'
+                                    : 'bg-amber-50 text-amber-950'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1">
+                                  {isSuvenirKartu ? (
+                                    <Gift className="w-3.5 h-3.5 shrink-0" />
+                                  ) : (
+                                    <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span>
+                                    {isSuvenirKartu
+                                      ? 'Rincian Souvenir/Cendera Mata (At Cost)'
+                                      : 'Rincian Makanan & Minuman (At Cost)'}
+                                  </span>
+                                </span>
                               </td>
-                              <td className="border border-slate-800 p-2 font-medium tabular-nums">
-                                {maminInfo.jumlahPax !== undefined &&
-                                maminInfo.hargaPerPax !== undefined
-                                  ? `${maminInfo.jumlahPax.toLocaleString('id-ID')} pax × ${formatRupiah(maminInfo.hargaPerPax)}/pax${
-                                      maminInfo.estimasiTotal !== undefined
-                                        ? ` = ${formatRupiah(maminInfo.estimasiTotal)}`
-                                        : ''
-                                    }`
-                                  : '-'}
-                              </td>
-                              <td className="border border-slate-800 p-2 font-bold bg-amber-50">
-                                Harga Realisasi (At Cost)
-                              </td>
-                              <td className="border border-slate-800 p-2 font-bold text-emerald-800 tabular-nums">
-                                {maminInfo.hargaRealisasi !== undefined
-                                  ? `${formatRupiah(maminInfo.hargaRealisasi)}${
-                                      maminInfo.realisasiPerPax !== undefined
-                                        ? ` (${formatRupiah(maminInfo.realisasiPerPax)}/pax)`
-                                        : ''
-                                    }`
-                                  : '-'}
+                              <td
+                                colSpan={3}
+                                className={`border border-slate-800 p-2 italic ${
+                                  isSuvenirKartu ? 'text-fuchsia-900' : 'text-amber-900'
+                                }`}
+                              >
+                                Belum ada rincian volume &amp; realisasi At Cost (lengkapi melalui
+                                Edit Kegiatan).
                               </td>
                             </tr>
                           )

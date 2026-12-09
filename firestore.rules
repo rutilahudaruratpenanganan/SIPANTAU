@@ -478,7 +478,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'kodeRekening', 'uraian', 'subKegiatan', 'tahunAnggaran', 'paguAnggaran',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'maminRincian',
+          'isMakananMinuman', 'kategoriBelanja', 'jumlahPax', 'hargaPerPax', 'maminRincian',
           'catatan', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -490,6 +490,7 @@ service cloud.firestore {
         && (data.paguAnggaran is int || data.paguAnggaran is float)
         && data.paguAnggaran >= 0 && data.paguAnggaran <= 1000000000000
         && (!('isMakananMinuman' in data) || data.isMakananMinuman is bool)
+        && (!('kategoriBelanja' in data) || (data.kategoriBelanja in ['mamin', 'souvenir']))
         && (!('jumlahPax' in data) || (data.jumlahPax is int && data.jumlahPax >= 1 && data.jumlahPax <= 1000000))
         && (!('hargaPerPax' in data) || ((data.hargaPerPax is int || data.hargaPerPax is float) && data.hargaPerPax >= 0 && data.hargaPerPax <= 1000000000))
         && (!('maminRincian' in data) || (
@@ -522,7 +523,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'kodeRekening', 'uraian', 'subKegiatan', 'tahunAnggaran', 'paguAnggaran',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'maminRincian', 'catatan', 'updatedAt'
+          'isMakananMinuman', 'kategoriBelanja', 'jumlahPax', 'hargaPerPax', 'maminRincian', 'catatan', 'updatedAt'
         ]);
       allow delete: if isValidId(rekeningId) && isInternalWorkspaceDoc(resource.data);
     }
@@ -537,7 +538,7 @@ service cloud.firestore {
           'ownerId', 'rekeningId', 'kodeRekening', 'namaRekening',
           'namaKegiatan', 'subKegiatan', 'pekerjaan', 'jenisPelaksanaan', 'skemaKontrak',
           'tahunAnggaran', 'nilaiAnggaran', 'hps', 'nilaiKontrak',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
+          'isMakananMinuman', 'kategoriBelanja', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
           'tanggalMulai', 'durasiHariKerja', 'tenggatWaktu', 'tanggalSelesai',
           'skemaPembayaran', 'terminPencairan', 'statusPencairan', 'tanggalPencairan', 'mekanismePencairan',
           'kodeRup', 'nomorKontrak', 'penyedia', 'picNama', 'catatan', 'tahapan',
@@ -559,6 +560,7 @@ service cloud.firestore {
         && (!('hps' in data) || ((data.hps is int || data.hps is float) && data.hps >= 0 && data.hps <= 1000000000000))
         && (!('nilaiKontrak' in data) || ((data.nilaiKontrak is int || data.nilaiKontrak is float) && data.nilaiKontrak >= 0 && data.nilaiKontrak <= 1000000000000))
         && (!('isMakananMinuman' in data) || data.isMakananMinuman is bool)
+        && (!('kategoriBelanja' in data) || (data.kategoriBelanja in ['mamin', 'souvenir']))
         && (!('jumlahPax' in data) || (data.jumlahPax is int && data.jumlahPax >= 1 && data.jumlahPax <= 1000000))
         && (!('hargaPerPax' in data) || ((data.hargaPerPax is int || data.hargaPerPax is float) && data.hargaPerPax >= 0 && data.hargaPerPax <= 1000000000))
         && (!('hargaRealisasi' in data) || ((data.hargaRealisasi is int || data.hargaRealisasi is float) && data.hargaRealisasi >= 0 && data.hargaRealisasi <= 1000000000000))
@@ -617,7 +619,7 @@ service cloud.firestore {
           'rekeningId', 'kodeRekening', 'namaRekening',
           'namaKegiatan', 'subKegiatan', 'pekerjaan', 'jenisPelaksanaan', 'skemaKontrak',
           'tahunAnggaran', 'nilaiAnggaran', 'hps', 'nilaiKontrak',
-          'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
+          'isMakananMinuman', 'kategoriBelanja', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
           'tanggalMulai', 'durasiHariKerja', 'tenggatWaktu', 'tanggalSelesai',
           'skemaPembayaran', 'terminPencairan', 'statusPencairan', 'tanggalPencairan', 'mekanismePencairan',
           'kodeRup', 'nomorKontrak', 'penyedia', 'picNama', 'catatan', 'tahapan', 'updatedAt'

@@ -6,6 +6,7 @@ import {
   CalendarPlus,
   Check,
   Copy,
+  Gift,
   Landmark,
   Pencil,
   Plus,
@@ -14,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  KategoriBelanjaKhusus,
+  KategoriBelanjaStored,
   PaketPekerjaan,
   RekeningAnggaran,
   RekeningMaminItem,
@@ -28,21 +31,26 @@ import {
   MAX_TAHUN_ANGGARAN,
   MIN_TAHUN_ANGGARAN,
   RolloverRekeningCandidate,
-  SATUAN_MAMIN_PRESETS,
+  SATUAN_MAMIN_ONLY_PRESETS,
+  SATUAN_SUVENIR_PRESETS,
   buildRolloverRekeningPreview,
   computeItemSubtotalWithPpn,
   computeRekeningMaminTotals,
   createMaminRincianId,
   extractSubKegiatanPrefix,
   formatRupiah,
+  getKodeRekeningKategoriAuto,
+  getRekeningKategoriBelanja,
   getTodayLocalIso,
   groupRekeningSummariesBySubKegiatan,
-  isKodeRekeningMakananMinuman,
+  isSuvenirRekeningOrText,
   normalizeMaminRincian,
   parseRupiahInput,
   summarizeRekeningAnggaran,
   validateRekeningAnggaranInput,
 } from '../utils/pekerjaanLogic';
+
+type KategoriOverrideMode = 'auto' | 'mamin' | 'souvenir' | 'off';
 
 const MODAL_SUBKEGIATAN_BADGES = [
   { dot: 'bg-blue-600', box: 'bg-blue-50 border-blue-200 border-l-blue-600 text-blue-950' },
@@ -96,13 +104,14 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   const [paguAnggaran, setPaguAnggaran] = useState<number>(0);
   const [paguText, setPaguText] = useState('');
   const [hasManualPaguEdit, setHasManualPaguEdit] = useState(false);
-  const [maminOverride, setMaminOverride] = useState<'auto' | 'manual_on' | 'manual_off'>('auto');
+  const [maminOverride, setMaminOverride] = useState<KategoriOverrideMode>('auto');
   const [maminRincian, setMaminRincian] = useState<RekeningMaminItem[]>([]);
   const [jumlahPax, setJumlahPax] = useState<number | undefined>(undefined);
   const [jumlahPaxText, setJumlahPaxText] = useState('');
   const [hargaPerPax, setHargaPerPax] = useState<number | undefined>(undefined);
   const [hargaPerPaxText, setHargaPerPaxText] = useState('');
   const [filterTahun, setFilterTahun] = useState<number | 'all'>(defaultTahunAnggaran);
+  const [filterKategori, setFilterKategori] = useState<KategoriBelanjaKhusus | 'all'>('all');
 
   const [showRolloverPanel, setShowRolloverPanel] = useState(false);
   const [rolloverSourceYear, setRolloverSourceYear] = useState<number>(currentYear);
@@ -139,17 +148,25 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     return Array.from(years).sort((a, b) => b - a);
   }, [availableYears, defaultTahunAnggaran, filterTahun]);
 
-  const autoDetectedMamin = useMemo(
-    () => isKodeRekeningMakananMinuman(kodeRekening, uraian),
+  const autoKategori = useMemo(
+    () => getKodeRekeningKategoriAuto(kodeRekening, uraian),
     [kodeRekening, uraian]
   );
 
-  const effectiveIsMamin =
-    maminOverride === 'manual_on'
-      ? true
-      : maminOverride === 'manual_off'
-      ? false
-      : autoDetectedMamin;
+  const effectiveKategori: KategoriBelanjaKhusus =
+    maminOverride === 'mamin'
+      ? 'mamin'
+      : maminOverride === 'souvenir'
+      ? 'souvenir'
+      : maminOverride === 'off'
+      ? 'reguler'
+      : autoKategori;
+
+  const effectiveIsMamin = effectiveKategori !== 'reguler';
+  const isMaminActive = effectiveKategori === 'mamin';
+  const isSuvenirContext = effectiveKategori === 'souvenir';
+  const storedKategoriBelanja: KategoriBelanjaStored | undefined =
+    effectiveKategori === 'reguler' ? undefined : effectiveKategori;
 
   const hasRincianTable = maminRincian.length > 0;
   const maminTotals = useMemo(
@@ -178,7 +195,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     uraian: '',
     spesifikasi: '',
     volume: 0,
-    satuan: 'Pax',
+    satuan: isSuvenirContext ? 'Buah' : 'Pax',
   });
 
   const resetForm = () => {
@@ -203,23 +220,45 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     if (!isOpen) return;
     resetForm();
     setFilterTahun(defaultTahunAnggaran);
+    setFilterKategori('all');
     setShowRolloverPanel(false);
     setIsRollingOver(false);
     setConfirmDeleteId(null);
     setIsDeletingId(null);
   }, [isOpen, preferredYear, defaultTahunAnggaran]);
 
-  // Initialize first row automatically when Mamin auto-detects or turns ON without legacy fields
+  // Initialize first row automatically when Mamin or Souvenir turns ON without legacy fields (even during edit)
   useEffect(() => {
-    if (!isOpen || !effectiveIsMamin || editingId) return;
+    if (!isOpen || !effectiveIsMamin) return;
     if (
       maminRincian.length === 0 &&
       jumlahPax === undefined &&
       hargaPerPax === undefined
     ) {
       setMaminRincian([createEmptyMaminRow(1)]);
+      return;
     }
-  }, [isOpen, effectiveIsMamin, editingId, maminRincian.length, jumlahPax, hargaPerPax]);
+    if (
+      maminRincian.length === 1 &&
+      !maminRincian[0].uraian.trim() &&
+      maminRincian[0].volume === 0 &&
+      maminRincian[0].hargaSatuan === undefined
+    ) {
+      if (isSuvenirContext && maminRincian[0].satuan === 'Pax') {
+        setMaminRincian([{ ...maminRincian[0], satuan: 'Buah' }]);
+      } else if (isMaminActive && maminRincian[0].satuan === 'Buah') {
+        setMaminRincian([{ ...maminRincian[0], satuan: 'Pax' }]);
+      }
+    }
+  }, [
+    isOpen,
+    effectiveIsMamin,
+    isSuvenirContext,
+    isMaminActive,
+    maminRincian,
+    jumlahPax,
+    hargaPerPax,
+  ]);
 
   // Auto-sync Pagu Anggaran when user has not overridden Pagu manually
   useEffect(() => {
@@ -286,12 +325,42 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     return matchFromSummary?.subKegiatan || '';
   }, [kodeRekening, subKegiatanList, summaries]);
 
-  const filteredSummaries = useMemo(
+  const yearScopedSummaries = useMemo(
     () =>
       filterTahun === 'all'
         ? summaries
         : summaries.filter((s) => s.rekening.tahunAnggaran === filterTahun),
     [summaries, filterTahun]
+  );
+
+  const kategoriPaguSummary = useMemo(() => {
+    let maminCount = 0;
+    let maminPagu = 0;
+    let souvenirCount = 0;
+    let souvenirPagu = 0;
+    let regulerCount = 0;
+    let regulerPagu = 0;
+    for (const s of yearScopedSummaries) {
+      if (s.kategoriBelanja === 'mamin') {
+        maminCount += 1;
+        maminPagu += s.rekening.paguAnggaran || 0;
+      } else if (s.kategoriBelanja === 'souvenir') {
+        souvenirCount += 1;
+        souvenirPagu += s.rekening.paguAnggaran || 0;
+      } else {
+        regulerCount += 1;
+        regulerPagu += s.rekening.paguAnggaran || 0;
+      }
+    }
+    return { maminCount, maminPagu, souvenirCount, souvenirPagu, regulerCount, regulerPagu };
+  }, [yearScopedSummaries]);
+
+  const filteredSummaries = useMemo(
+    () =>
+      filterKategori === 'all'
+        ? yearScopedSummaries
+        : yearScopedSummaries.filter((s) => s.kategoriBelanja === filterKategori),
+    [yearScopedSummaries, filterKategori]
   );
 
   const groupColorIndexByKey = useMemo(() => {
@@ -441,6 +510,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
         item.isMakananMinuman && item.maminRincian && item.maminRincian.length > 0
           ? normalizeMaminRincian(item.maminRincian)
           : undefined;
+      const itemKategori: KategoriBelanjaStored | undefined = item.isMakananMinuman
+        ? item.kategoriBelanja === 'souvenir'
+          ? 'souvenir'
+          : 'mamin'
+        : undefined;
       const err = validateRekeningAnggaranInput(
         {
           kodeRekening: item.kodeRekening,
@@ -449,6 +523,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
           tahunAnggaran: parsedTarget,
           paguAnggaran: item.paguAnggaran,
           isMakananMinuman: item.isMakananMinuman,
+          kategoriBelanja: itemKategori,
           jumlahPax: item.isMakananMinuman
             ? cleanedRincian
               ? computeRekeningMaminTotals(cleanedRincian).totalVolume
@@ -477,6 +552,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
           const totalPax = cleanedRincian
             ? computeRekeningMaminTotals(cleanedRincian).totalVolume
             : item.jumlahPax;
+          const itemKategori: KategoriBelanjaStored | undefined = item.isMakananMinuman
+            ? item.kategoriBelanja === 'souvenir'
+              ? 'souvenir'
+              : 'mamin'
+            : undefined;
           return {
             kodeRekening: item.kodeRekening.trim(),
             uraian: item.uraian.trim(),
@@ -484,6 +564,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
             tahunAnggaran: parsedTarget,
             paguAnggaran: item.paguAnggaran,
             isMakananMinuman: item.isMakananMinuman ? true : undefined,
+            kategoriBelanja: itemKategori,
             jumlahPax: item.isMakananMinuman ? totalPax : undefined,
             hargaPerPax: item.isMakananMinuman ? item.hargaPerPax : undefined,
             maminRincian: cleanedRincian,
@@ -543,7 +624,29 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
   };
 
   const handleLoadDpaSampleRows = () => {
-    setMaminOverride('manual_on');
+    if (isSuvenirContext) {
+      setMaminOverride('souvenir');
+      setMaminRincian([
+        {
+          id: createMaminRincianId(1),
+          uraian: 'Goodie Bag',
+          spesifikasi: 'Souvenir berlogo',
+          volume: 359,
+          satuan: 'Buah',
+          hargaSatuan: 100000,
+          ppnPersen: 11,
+        },
+        {
+          id: createMaminRincianId(2),
+          uraian: 'Tumbler / Plakat Cendera Mata',
+          spesifikasi: 'Keperluan Souvenir/Cendera Mata kegiatan',
+          volume: 100,
+          satuan: 'Unit',
+        },
+      ]);
+      return;
+    }
+    setMaminOverride('mamin');
     setMaminRincian([
       {
         id: createMaminRincianId(1),
@@ -583,10 +686,12 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     setMaminRincian([
       {
         id: createMaminRincianId(1),
-        uraian: uraian.trim() || 'Makanan dan Minuman',
+        uraian:
+          uraian.trim() ||
+          (isSuvenirContext ? 'Souvenir/Cendera Mata' : 'Makanan dan Minuman'),
         spesifikasi: '',
         volume: jumlahPax ?? 0,
-        satuan: 'Pax',
+        satuan: isSuvenirContext ? 'Buah' : 'Pax',
         ...(hargaPerPax !== undefined ? { hargaSatuan: hargaPerPax } : {}),
       },
     ]);
@@ -615,10 +720,13 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
       typeof rek.jumlahPax === 'number' ||
       typeof rek.hargaPerPax === 'number' ||
       existingRincian.length > 0;
-    if (rek.isMakananMinuman === true || hasMaminNumeric) {
-      setMaminOverride('manual_on');
-    } else if (rek.isMakananMinuman === false) {
-      setMaminOverride('manual_off');
+    if (rek.isMakananMinuman === false) {
+      setMaminOverride('off');
+    } else if (rek.kategoriBelanja === 'souvenir' || rek.kategoriBelanja === 'mamin') {
+      setMaminOverride(rek.kategoriBelanja);
+    } else if (rek.isMakananMinuman === true || hasMaminNumeric) {
+      const resolved = getRekeningKategoriBelanja(rek);
+      setMaminOverride(resolved === 'souvenir' ? 'souvenir' : 'mamin');
     } else {
       setMaminOverride('auto');
     }
@@ -641,7 +749,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
     const parsedTahun = Number(tahunText.trim());
     const effectiveMaminFlag: boolean | undefined = effectiveIsMamin
       ? true
-      : autoDetectedMamin
+      : autoKategori !== 'reguler'
       ? false
       : undefined;
 
@@ -673,6 +781,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
         tahunAnggaran: Number.isInteger(parsedTahun) ? parsedTahun : NaN,
         paguAnggaran,
         isMakananMinuman: effectiveIsMamin,
+        kategoriBelanja: storedKategoriBelanja,
         jumlahPax: derivedTotalPax,
         hargaPerPax: effectiveIsMamin ? hargaPerPax : undefined,
         maminRincian: preparedRincian,
@@ -697,6 +806,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
           tahunAnggaran: parsedTahun,
           paguAnggaran,
           isMakananMinuman: effectiveMaminFlag,
+          kategoriBelanja: storedKategoriBelanja,
           jumlahPax: derivedTotalPax,
           hargaPerPax: effectiveIsMamin ? hargaPerPax : undefined,
           maminRincian: preparedRincian,
@@ -740,7 +850,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
       aria-modal="true"
       aria-labelledby="modal-kode-rekening-title"
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -755,7 +865,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                 Master Kode Rekening &amp; Pagu Anggaran Per Tahun
               </h2>
               <p className="text-[11px] text-slate-300 truncate">
-                Berlaku per Tahun Anggaran (DPA-SKPD / SIPD Permendagri 90/2019): 1 Kode Rekening per TA = 1 Pagu Anggaran (&amp; 1 Kuota Pax untuk Mamin)
+                Berlaku per Tahun Anggaran (DPA-SKPD / SIPD Permendagri 90/2019): 1 Kode Rekening per TA = 1 Pagu Anggaran (Pagu Mamin &amp; Souvenir/Cendera Mata terpisah)
               </p>
             </div>
           </div>
@@ -922,71 +1032,138 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
               </div>
             </div>
 
-            {/* Rincian Khusus Belanja Makanan & Minuman pada Master Kode Rekening */}
-            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <label className="inline-flex items-start gap-2 cursor-pointer select-none">
-                  <input
-                    id="rekening-is-makanan-minuman"
-                    type="checkbox"
-                    checked={effectiveIsMamin}
-                    onChange={(e) =>
-                      setMaminOverride(e.target.checked ? 'manual_on' : 'manual_off')
-                    }
-                    className="mt-0.5 w-4 h-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
-                  />
-                  <div>
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>Khusus Belanja Makanan &amp; Minuman / Suvenir (Rincian Item DPA &amp; Kuota Tahunan)</span>
+            {/* Pemisahan Khusus Belanja Mamin vs Belanja Souvenir/Cendera Mata */}
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label
+                  className={`p-3 rounded-xl border flex items-start justify-between gap-2 cursor-pointer select-none transition-colors ${
+                    isMaminActive
+                      ? 'border-amber-300 bg-amber-50/70'
+                      : 'border-slate-200 bg-white hover:border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <input
+                      id="rekening-is-makanan-minuman"
+                      type="checkbox"
+                      checked={isMaminActive}
+                      onChange={(e) =>
+                        setMaminOverride(e.target.checked ? 'mamin' : 'off')
+                      }
+                      className="mt-0.5 w-4 h-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                    />
+                    <div>
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>Belanja Makanan &amp; Minuman (Mamin)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Rekening 5.1.02.01.01.0052–0058. Rincian komponen DPA (Orang / Dus / Pax) &amp; kuota tahunan tersendiri.
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      Aktif otomatis untuk rekening Mamin (5.1.02.01.01.0052–0058) &amp; Suvenir/Cendera Mata (5.1.02.01.01.0035). Seluruh kegiatan pada TA ini memakai Kode Rekening, Pagu Anggaran, dan Kuota Komponen DPA (Orang / Dus / Pax / Buah) yang sama.
-                    </p>
                   </div>
+                  {autoKategori === 'mamin' && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold shrink-0">
+                      Otomatis
+                    </span>
+                  )}
                 </label>
-                {autoDetectedMamin && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold self-start sm:self-center shrink-0">
-                    Terdeteksi Otomatis
-                  </span>
-                )}
+
+                <label
+                  className={`p-3 rounded-xl border flex items-start justify-between gap-2 cursor-pointer select-none transition-colors ${
+                    isSuvenirContext
+                      ? 'border-fuchsia-300 bg-fuchsia-50/70'
+                      : 'border-slate-200 bg-white hover:border-fuchsia-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <input
+                      id="rekening-is-souvenir"
+                      type="checkbox"
+                      checked={isSuvenirContext}
+                      onChange={(e) =>
+                        setMaminOverride(e.target.checked ? 'souvenir' : 'off')
+                      }
+                      className="mt-0.5 w-4 h-4 rounded border-fuchsia-400 text-fuchsia-600 focus:ring-fuchsia-500"
+                    />
+                    <div>
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <Gift className="w-3.5 h-3.5 text-fuchsia-700 shrink-0" />
+                        <span>Belanja Souvenir/Cendera Mata</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Rekening 5.1.02.01.01.0035. Rincian komponen DPA (Buah / Unit / Paket) &amp; kuota tahunan terpisah dari Mamin.
+                      </p>
+                    </div>
+                  </div>
+                  {autoKategori === 'souvenir' && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-fuchsia-100 border border-fuchsia-300 text-fuchsia-900 text-[10px] font-bold shrink-0">
+                      Otomatis
+                    </span>
+                  )}
+                </label>
               </div>
 
               {effectiveIsMamin && (
                 <div
                   data-testid="rekening-mamin-panel"
-                  className="p-3 rounded-lg border border-amber-200 bg-white space-y-3"
+                  className={`p-3 rounded-xl border bg-white space-y-3 ${
+                    isSuvenirContext ? 'border-fuchsia-300' : 'border-amber-200'
+                  }`}
                 >
                   <datalist id="satuan-mamin-presets">
-                    {SATUAN_MAMIN_PRESETS.map((sat) => (
-                      <option key={sat} value={sat} />
-                    ))}
+                    {(isSuvenirContext ? SATUAN_SUVENIR_PRESETS : SATUAN_MAMIN_ONLY_PRESETS).map(
+                      (sat) => (
+                        <option key={sat} value={sat} />
+                      )
+                    )}
                   </datalist>
 
                   {hasRincianTable ? (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="font-bold text-slate-900 text-[11px]">
-                            Rincian Komponen &amp; Kuota DPA ({maminRincian.length} Item)
+                          <div className="font-bold text-slate-900 text-[11px] flex items-center gap-1.5">
+                            {isSuvenirContext ? (
+                              <Gift className="w-3.5 h-3.5 text-fuchsia-700 shrink-0" />
+                            ) : (
+                              <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            )}
+                            <span>
+                              {isSuvenirContext
+                                ? `Rincian Komponen & Kuota DPA Souvenir/Cendera Mata (${maminRincian.length} Item)`
+                                : `Rincian Komponen & Kuota DPA Mamin (${maminRincian.length} Item)`}
+                            </span>
                           </div>
                           <p className="text-[10px] text-slate-500">
-                            Pisahkan komponen seperti Full Day Golongan F (Orang), Nasi Dus (Dus), atau SNACK (Dus) beserta spesifikasinya.
+                            {isSuvenirContext
+                              ? 'Pisahkan item Souvenir/Cendera Mata seperti Goodie Bag (Buah), Tumbler (Unit), atau Plakat beserta spesifikasinya.'
+                              : 'Pisahkan komponen seperti Full Day Golongan F (Orang), Nasi Dus (Dus), atau SNACK (Dus) beserta spesifikasinya.'}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={handleLoadDpaSampleRows}
-                            className="px-2 py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-semibold transition-colors"
+                            className={`px-2 py-1 rounded-md border text-[10px] font-semibold transition-colors ${
+                              isSuvenirContext
+                                ? 'border-fuchsia-300 bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900'
+                                : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                            }`}
                           >
-                            Muat Contoh DPA (3 Item)
+                            {isSuvenirContext
+                              ? 'Muat Contoh DPA Souvenir'
+                              : 'Muat Contoh DPA (3 Item)'}
                           </button>
                           <button
                             type="button"
                             onClick={handleAddMaminRow}
                             disabled={maminRincian.length >= MAX_MAMIN_RINCIAN}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10px] font-semibold transition-colors"
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md disabled:opacity-50 text-white text-[10px] font-semibold transition-colors ${
+                              isSuvenirContext
+                                ? 'bg-fuchsia-600 hover:bg-fuchsia-700'
+                                : 'bg-amber-600 hover:bg-amber-700'
+                            }`}
                           >
                             <Plus className="w-3 h-3" />
                             <span>Tambah Baris</span>
@@ -1024,6 +1201,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         row.ppnPersen
                                       )
                                     : undefined;
+                                const ringClass = isSuvenirContext
+                                  ? 'focus:ring-fuchsia-500'
+                                  : 'focus:ring-amber-500';
                                 return (
                                   <tr key={row.id} className="align-top hover:bg-slate-50/50">
                                     <td className="py-2 px-2 text-center font-semibold text-slate-500 tabular-nums">
@@ -1033,33 +1213,47 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                       <input
                                         type="text"
                                         maxLength={200}
-                                        aria-label={`Uraian item mamin #${idx + 1}`}
+                                        aria-label={`Uraian item ${
+                                          isSuvenirContext ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.uraian}
                                         onChange={(e) =>
                                           handleUpdateMaminRow(row.id, { uraian: e.target.value })
                                         }
-                                        placeholder="Contoh: Full Day Golongan F / Nasi Dus / SNACK"
-                                        className="w-full px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                        placeholder={
+                                          isSuvenirContext
+                                            ? 'Contoh: Goodie Bag / Tumbler / Plakat'
+                                            : 'Contoh: Full Day Golongan F / Nasi Dus / SNACK'
+                                        }
+                                        className={`w-full px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-900 font-medium focus:outline-none focus:ring-2 ${ringClass}`}
                                       />
                                       <input
                                         type="text"
                                         maxLength={300}
-                                        aria-label={`Spesifikasi item mamin #${idx + 1}`}
+                                        aria-label={`Spesifikasi item ${
+                                          isSuvenirContext ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.spesifikasi || ''}
                                         onChange={(e) =>
                                           handleUpdateMaminRow(row.id, {
                                             spesifikasi: e.target.value,
                                           })
                                         }
-                                        placeholder="Spesifikasi (mis. Biaya Full Day Golongan F / Keperluan Makanan dan Minuman)"
-                                        className="w-full px-2 py-1 rounded-md border border-slate-200 bg-slate-50/70 text-[10px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                        placeholder={
+                                          isSuvenirContext
+                                            ? 'Spesifikasi (mis. Souvenir berlogo / Bahan kanvas)'
+                                            : 'Spesifikasi (mis. Biaya Full Day Golongan F / Keperluan Makanan dan Minuman)'
+                                        }
+                                        className={`w-full px-2 py-1 rounded-md border border-slate-200 bg-slate-50/70 text-[10px] text-slate-700 focus:outline-none focus:ring-2 ${ringClass}`}
                                       />
                                     </td>
                                     <td className="py-2 px-2">
                                       <input
                                         type="text"
                                         inputMode="numeric"
-                                        aria-label={`Volume kuota item mamin #${idx + 1}`}
+                                        aria-label={`Volume kuota item ${
+                                          isSuvenirContext ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.volume > 0 ? row.volume.toLocaleString('id-ID') : ''}
                                         onChange={(e) => {
                                           const digits = e.target.value.replace(/[^\d]/g, '');
@@ -1069,7 +1263,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                           handleUpdateMaminRow(row.id, { volume: parsed });
                                         }}
                                         placeholder="0"
-                                        className="w-full px-2 py-1 rounded-md border border-slate-300 bg-white text-right font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                        className={`w-full px-2 py-1 rounded-md border border-slate-300 bg-white text-right font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${ringClass}`}
                                       />
                                     </td>
                                     <td className="py-2 px-2">
@@ -1077,13 +1271,15 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         type="text"
                                         maxLength={40}
                                         list="satuan-mamin-presets"
-                                        aria-label={`Satuan item mamin #${idx + 1}`}
+                                        aria-label={`Satuan item ${
+                                          isSuvenirContext ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.satuan}
                                         onChange={(e) =>
                                           handleUpdateMaminRow(row.id, { satuan: e.target.value })
                                         }
-                                        placeholder="Orang / Dus / Buah"
-                                        className="w-full px-2 py-1 rounded-md border border-slate-300 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                        placeholder={isSuvenirContext ? 'Buah / Unit' : 'Orang / Dus'}
+                                        className={`w-full px-2 py-1 rounded-md border border-slate-300 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 ${ringClass}`}
                                       />
                                     </td>
                                     <td className="py-2 px-2 space-y-1">
@@ -1094,7 +1290,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         <input
                                           type="text"
                                           inputMode="numeric"
-                                          aria-label={`Harga satuan item mamin #${idx + 1}`}
+                                          aria-label={`Harga satuan item ${
+                                            isSuvenirContext ? 'souvenir' : 'mamin'
+                                          } #${idx + 1}`}
                                           value={
                                             row.hargaSatuan !== undefined
                                               ? row.hargaSatuan.toLocaleString('id-ID')
@@ -1115,7 +1313,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                             handleUpdateMaminRow(row.id, { hargaSatuan: parsed });
                                           }}
                                           placeholder="Opsional"
-                                          className="w-full pl-6 pr-2 py-1 rounded-md border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                          className={`w-full pl-6 pr-2 py-1 rounded-md border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${ringClass}`}
                                         />
                                       </div>
                                       {rowSub !== undefined && (
@@ -1130,7 +1328,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         <input
                                           type="text"
                                           inputMode="decimal"
-                                          aria-label={`PPN persen item mamin #${idx + 1}`}
+                                          aria-label={`PPN persen item ${
+                                            isSuvenirContext ? 'souvenir' : 'mamin'
+                                          } #${idx + 1}`}
                                           value={row.ppnPersen !== undefined ? String(row.ppnPersen) : ''}
                                           onChange={(e) => {
                                             const cleaned = e.target.value.replace(',', '.').replace(/[^\d.]/g, '');
@@ -1151,7 +1351,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                             });
                                           }}
                                           placeholder="0"
-                                          className="w-full pl-2 pr-5 py-1 rounded-md border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                          className={`w-full pl-2 pr-5 py-1 rounded-md border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${ringClass}`}
                                         />
                                         <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-semibold pointer-events-none">
                                           %
@@ -1162,7 +1362,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleDeleteMaminRow(row.id)}
-                                        aria-label={`Hapus item mamin #${idx + 1}`}
+                                        aria-label={`Hapus item ${
+                                          isSuvenirContext ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         className="p-1 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
                                       >
                                         <Trash2 className="w-3 h-3" />
@@ -1202,7 +1404,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                             <button
                               type="button"
                               onClick={() => handleApplyEstimasiToPagu(estimasiPaguMamin)}
-                              className="px-2 py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-semibold"
+                              className={`px-2 py-1 rounded-md border text-[10px] font-semibold ${
+                                isSuvenirContext
+                                  ? 'border-fuchsia-300 bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900'
+                                  : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                              }`}
                             >
                               Terapkan ke Pagu Anggaran
                             </button>
@@ -1213,15 +1419,23 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-slate-700">
-                          Mode Kuota Pax Tunggal
+                          {isSuvenirContext
+                            ? 'Mode Kuota Unit Tunggal (Souvenir/Cendera Mata)'
+                            : 'Mode Kuota Pax Tunggal'}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={handleLoadDpaSampleRows}
-                            className="px-2 py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-semibold"
+                            className={`px-2 py-1 rounded-md border text-[10px] font-semibold ${
+                              isSuvenirContext
+                                ? 'border-fuchsia-300 bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900'
+                                : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                            }`}
                           >
-                            Muat Contoh DPA (3 Item)
+                            {isSuvenirContext
+                              ? 'Muat Contoh DPA Souvenir'
+                              : 'Muat Contoh DPA (3 Item)'}
                           </button>
                           <button
                             type="button"
@@ -1229,7 +1443,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[10px] font-semibold"
                           >
                             <Plus className="w-3 h-3" />
-                            <span>Pecah ke Rincian Item (Orang / Dus)</span>
+                            <span>
+                              {isSuvenirContext
+                                ? 'Pecah ke Rincian Item (Buah / Unit)'
+                                : 'Pecah ke Rincian Item (Orang / Dus)'}
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -1240,7 +1458,10 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                             htmlFor="rekening-jumlah-pax"
                             className="block font-semibold text-slate-700 mb-1"
                           >
-                            Kuota Jumlah Pax (1 Tahun Anggaran) <span className="text-rose-600">*</span>
+                            {isSuvenirContext
+                              ? 'Kuota Jumlah Unit (1 Tahun Anggaran)'
+                              : 'Kuota Jumlah Pax (1 Tahun Anggaran)'}{' '}
+                            <span className="text-rose-600">*</span>
                           </label>
                           <div className="relative">
                             <input
@@ -1250,14 +1471,18 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                               value={jumlahPaxText}
                               onChange={(e) => handleJumlahPaxChange(e.target.value)}
                               placeholder="0"
-                              className="w-full pl-3 pr-12 py-2 rounded-lg border border-slate-300 bg-white font-sans tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              className={`w-full pl-3 pr-12 py-2 rounded-lg border border-slate-300 bg-white font-sans tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
+                                isSuvenirContext ? 'focus:ring-fuchsia-500' : 'focus:ring-amber-500'
+                              }`}
                             />
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 pointer-events-none">
-                              pax
+                              {isSuvenirContext ? 'unit' : 'pax'}
                             </span>
                           </div>
                           <p className="text-[10px] text-slate-500 mt-1">
-                            Total kuota pax dalam 1 TA yang dipakai bersama seluruh kegiatan pada rekening ini
+                            {isSuvenirContext
+                              ? 'Total kuota unit Souvenir/Cendera Mata dalam 1 TA untuk rekening ini'
+                              : 'Total kuota pax dalam 1 TA yang dipakai bersama seluruh kegiatan pada rekening ini'}
                           </p>
                         </div>
 
@@ -1266,7 +1491,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                             htmlFor="rekening-harga-per-pax"
                             className="block font-semibold text-slate-700 mb-1"
                           >
-                            Harga / Pax (SHS Perpres 33/2020)
+                            {isSuvenirContext
+                              ? 'Harga / Unit (SHS / DPA)'
+                              : 'Harga / Pax (SHS Perpres 33/2020)'}
                           </label>
                           <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-semibold">
@@ -1279,13 +1506,19 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                               value={hargaPerPaxText}
                               onChange={(e) => handleHargaPerPaxChange(e.target.value)}
                               placeholder="0"
-                              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white font-sans tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              className={`w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white font-sans tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
+                                isSuvenirContext ? 'focus:ring-fuchsia-500' : 'focus:ring-amber-500'
+                              }`}
                             />
                           </div>
                           <p className="text-[10px] text-slate-500 mt-1 tabular-nums">
                             {hargaPerPax !== undefined
-                              ? `Batas tertinggi SHS acuan kegiatan: ${formatRupiah(hargaPerPax)}/pax`
-                              : 'Opsional sebagai acuan standar harga satuan per pax'}
+                              ? `Batas tertinggi SHS acuan kegiatan: ${formatRupiah(hargaPerPax)}/${
+                                  isSuvenirContext ? 'unit' : 'pax'
+                                }`
+                              : `Opsional sebagai acuan standar harga satuan per ${
+                                  isSuvenirContext ? 'unit' : 'pax'
+                                }`}
                           </p>
                         </div>
                       </div>
@@ -1293,7 +1526,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                       {estimasiPaguMamin !== undefined && (
                         <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
                           <span>
-                            Hasil Hitung Kuota (Pax × Harga/Pax):{' '}
+                            {isSuvenirContext
+                              ? 'Hasil Hitung Kuota (Unit × Harga/Unit):'
+                              : 'Hasil Hitung Kuota (Pax × Harga/Pax):'}{' '}
                             <strong className="text-slate-900">
                               {formatRupiah(estimasiPaguMamin)}
                             </strong>
@@ -1302,7 +1537,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                             <button
                               type="button"
                               onClick={() => handleApplyEstimasiToPagu(estimasiPaguMamin)}
-                              className="px-2 py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-semibold"
+                              className={`px-2 py-1 rounded-md border text-[10px] font-semibold ${
+                                isSuvenirContext
+                                  ? 'border-fuchsia-300 bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900'
+                                  : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                              }`}
                             >
                               Terapkan ke Pagu Anggaran
                             </button>
@@ -1477,7 +1716,13 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
-                          {rolloverCandidates.map((cand) => (
+                          {rolloverCandidates.map((cand) => {
+                            const isCandSuvenir =
+                              cand.kategoriBelanja === 'souvenir' ||
+                              (cand.isMakananMinuman &&
+                                isSuvenirRekeningOrText(cand.kodeRekening, cand.uraian));
+                            const candUnit = isCandSuvenir ? 'unit' : 'pax';
+                            return (
                             <tr key={cand.sourceRekeningId} className="hover:bg-slate-50/70 align-top">
                               <td className="py-2 px-2.5 text-center">
                                 <input
@@ -1492,9 +1737,19 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                 <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5 tabular-nums">
                                   <span>{cand.kodeRekening}</span>
                                   {cand.isMakananMinuman && (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-sans text-[9px] font-bold">
-                                      <UtensilsCrossed className="w-2.5 h-2.5" />
-                                      Mamin
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-sans text-[9px] font-bold ${
+                                        isCandSuvenir
+                                          ? 'bg-fuchsia-100 text-fuchsia-900'
+                                          : 'bg-amber-100 text-amber-900'
+                                      }`}
+                                    >
+                                      {isCandSuvenir ? (
+                                        <Gift className="w-2.5 h-2.5" />
+                                      ) : (
+                                        <UtensilsCrossed className="w-2.5 h-2.5" />
+                                      )}
+                                      {isCandSuvenir ? 'Souvenir/Cendera Mata' : 'Mamin'}
                                     </span>
                                   )}
                                 </div>
@@ -1507,7 +1762,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                 {cand.isMakananMinuman &&
                                   cand.sourceMaminRincian &&
                                   cand.sourceMaminRincian.length > 0 && (
-                                    <div className="text-[10px] text-amber-800 mt-1 space-y-0.5 tabular-nums">
+                                    <div
+                                      className={`text-[10px] mt-1 space-y-0.5 tabular-nums ${
+                                        isCandSuvenir ? 'text-fuchsia-800' : 'text-amber-800'
+                                      }`}
+                                    >
                                       {cand.sourceMaminRincian.map((sr) => (
                                         <div key={sr.id}>
                                           • {sr.uraian}: {sr.volume.toLocaleString('id-ID')}{' '}
@@ -1525,10 +1784,14 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                   (!cand.sourceMaminRincian ||
                                     cand.sourceMaminRincian.length === 0) &&
                                   cand.sourceJumlahPax !== undefined && (
-                                    <div className="text-[10px] text-amber-800 mt-0.5 tabular-nums">
-                                      TA {rolloverSourceYear}: {cand.sourceJumlahPax.toLocaleString('id-ID')} pax
+                                    <div
+                                      className={`text-[10px] mt-0.5 tabular-nums ${
+                                        isCandSuvenir ? 'text-fuchsia-800' : 'text-amber-800'
+                                      }`}
+                                    >
+                                      TA {rolloverSourceYear}: {cand.sourceJumlahPax.toLocaleString('id-ID')} {candUnit}
                                       {cand.sourceHargaPerPax !== undefined
-                                        ? ` @ ${formatRupiah(cand.sourceHargaPerPax)}/pax`
+                                        ? ` @ ${formatRupiah(cand.sourceHargaPerPax)}/${candUnit}`
                                         : ''}
                                     </div>
                                   )}
@@ -1567,7 +1830,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                       {cand.maminRincian.map((item) => (
                                         <div
                                           key={item.id}
-                                          className="p-1.5 rounded-md border border-amber-200 bg-amber-50/40 space-y-1"
+                                          className={`p-1.5 rounded-md border space-y-1 ${
+                                            isCandSuvenir
+                                              ? 'border-fuchsia-200 bg-fuchsia-50/40'
+                                              : 'border-amber-200 bg-amber-50/40'
+                                          }`}
                                         >
                                           <div className="text-[10px] font-semibold text-slate-800 truncate">
                                             {item.uraian} ({item.satuan})
@@ -1596,7 +1863,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                                     { volume: parsed }
                                                   );
                                                 }}
-                                                className="w-full px-1.5 py-0.5 rounded border border-amber-300 bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
+                                                className={`w-full px-1.5 py-0.5 rounded border bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900 ${
+                                                  isCandSuvenir ? 'border-fuchsia-300' : 'border-amber-300'
+                                                }`}
                                               />
                                             </div>
                                             <div className="relative">
@@ -1629,7 +1898,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                                     { hargaSatuan: parsed }
                                                   );
                                                 }}
-                                                className="w-full pl-5 pr-1 py-0.5 rounded border border-amber-300 bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
+                                                className={`w-full pl-5 pr-1 py-0.5 rounded border bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900 ${
+                                                  isCandSuvenir ? 'border-fuchsia-300' : 'border-amber-300'
+                                                }`}
                                               />
                                             </div>
                                             <div className="relative">
@@ -1663,7 +1934,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                                     { ppnPersen: clamped > 0 ? clamped : undefined }
                                                   );
                                                 }}
-                                                className="w-full pl-1 pr-4 py-0.5 rounded border border-amber-300 bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
+                                                className={`w-full pl-1 pr-4 py-0.5 rounded border bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900 ${
+                                                  isCandSuvenir ? 'border-fuchsia-300' : 'border-amber-300'
+                                                }`}
                                               />
                                               <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-slate-400">
                                                 %
@@ -1681,24 +1954,28 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         <input
                                           type="text"
                                           inputMode="numeric"
-                                          aria-label={`Kuota Pax TA ${rolloverTargetYearText} untuk ${cand.kodeRekening}`}
+                                          aria-label={`Kuota ${candUnit} TA ${rolloverTargetYearText} untuk ${cand.kodeRekening}`}
                                           disabled={!cand.selected}
                                           value={
                                             cand.jumlahPax !== undefined
                                               ? cand.jumlahPax.toLocaleString('id-ID')
                                               : ''
                                           }
-                                          placeholder="Pax"
+                                          placeholder={isCandSuvenir ? 'Unit' : 'Pax'}
                                           onChange={(e) =>
                                             handleRolloverPaxChange(
                                               cand.sourceRekeningId,
                                               e.target.value
                                             )
                                           }
-                                          className="w-full pl-1.5 pr-7 py-1 rounded-md border border-amber-300 bg-amber-50/40 disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
+                                          className={`w-full pl-1.5 pr-8 py-1 rounded-md border disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900 ${
+                                            isCandSuvenir
+                                              ? 'border-fuchsia-300 bg-fuchsia-50/40'
+                                              : 'border-amber-300 bg-amber-50/40'
+                                          }`}
                                         />
                                         <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-slate-500">
-                                          pax
+                                          {candUnit}
                                         </span>
                                       </div>
                                       <div className="relative">
@@ -1708,28 +1985,33 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         <input
                                           type="text"
                                           inputMode="numeric"
-                                          aria-label={`Harga per Pax TA ${rolloverTargetYearText} untuk ${cand.kodeRekening}`}
+                                          aria-label={`Harga per ${candUnit} TA ${rolloverTargetYearText} untuk ${cand.kodeRekening}`}
                                           disabled={!cand.selected}
                                           value={
                                             cand.hargaPerPax !== undefined
                                               ? cand.hargaPerPax.toLocaleString('id-ID')
                                               : ''
                                           }
-                                          placeholder="/pax"
+                                          placeholder={`/${candUnit}`}
                                           onChange={(e) =>
                                             handleRolloverHargaPerPaxChange(
                                               cand.sourceRekeningId,
                                               e.target.value
                                             )
                                           }
-                                          className="w-full pl-5 pr-1.5 py-1 rounded-md border border-amber-300 bg-amber-50/40 disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
+                                          className={`w-full pl-5 pr-1.5 py-1 rounded-md border disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900 ${
+                                            isCandSuvenir
+                                              ? 'border-fuchsia-300 bg-fuchsia-50/40'
+                                              : 'border-amber-300 bg-amber-50/40'
+                                          }`}
                                         />
                                       </div>
                                     </div>
                                   )}
                               </td>
                             </tr>
-                          ))}
+                          );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1770,7 +2052,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                   Daftar Kode Rekening Terdaftar ({filteredSummaries.length})
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Total Pagu dan Kuota Pax hanya dihitung 1x per Kode Rekening dalam Tahun Anggaran tersebut meskipun digunakan oleh banyak kegiatan.
+                  Total Pagu dan Kuota dihitung 1x per Kode Rekening dalam TA tersebut; Pagu Mamin dan Souvenir/Cendera Mata dipisahkan.
                 </p>
               </div>
 
@@ -1794,15 +2076,75 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
               )}
             </div>
 
+            {yearScopedSummaries.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: `Semua (${yearScopedSummaries.length})` },
+                      { id: 'mamin', label: `Mamin (${kategoriPaguSummary.maminCount})` },
+                      {
+                        id: 'souvenir',
+                        label: `Souvenir/Cendera Mata (${kategoriPaguSummary.souvenirCount})`,
+                      },
+                      { id: 'reguler', label: `Reguler (${kategoriPaguSummary.regulerCount})` },
+                    ] as const
+                  ).map((tab) => {
+                    const active = filterKategori === tab.id;
+                    const activeClass =
+                      tab.id === 'mamin'
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : tab.id === 'souvenir'
+                        ? 'bg-fuchsia-600 text-white border-fuchsia-600'
+                        : 'bg-slate-900 text-white border-slate-900';
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        data-testid={`rekening-kategori-filter-${tab.id}`}
+                        onClick={() => setFilterKategori(tab.id)}
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
+                          active
+                            ? activeClass
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[10px] tabular-nums">
+                  {kategoriPaguSummary.maminCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                      <UtensilsCrossed className="w-3 h-3 text-amber-700 shrink-0" />
+                      Pagu Mamin: {formatRupiah(kategoriPaguSummary.maminPagu)}
+                    </span>
+                  )}
+                  {kategoriPaguSummary.souvenirCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-900 font-semibold">
+                      <Gift className="w-3 h-3 text-fuchsia-700 shrink-0" />
+                      Pagu Souvenir/Cendera Mata: {formatRupiah(kategoriPaguSummary.souvenirPagu)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {filteredSummaries.length === 0 ? (
               <div className="p-8 rounded-xl border border-dashed border-slate-300 text-center text-slate-500 space-y-1">
                 <p>
-                  {filterTahun === 'all'
+                  {filterKategori !== 'all'
+                    ? 'Tidak ada Kode Rekening pada kategori belanja ini.'
+                    : filterTahun === 'all'
                     ? 'Belum ada Kode Rekening yang terdaftar.'
                     : `Belum ada Kode Rekening yang terdaftar pada TA ${filterTahun}.`}
                 </p>
                 <p className="text-[11px] text-slate-400">
-                  {summaries.length > 0 && filterTahun !== 'all'
+                  {filterKategori !== 'all'
+                    ? 'Pilih kategori "Semua" untuk melihat seluruh Kode Rekening.'
+                    : summaries.length > 0 && filterTahun !== 'all'
                     ? 'Tambahkan Kode Rekening baru atau klik "Salin ke Tahun Berikutnya" untuk menyalin struktur dari TA sebelumnya dengan pagu & kuota awal Rp 0.'
                     : 'Gunakan formulir di atas untuk menambahkan Kode Rekening & Pagu Anggaran.'}
                 </p>
@@ -1813,19 +2155,21 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                        <th className="py-2.5 px-3">Kode Rekening &amp; Uraian Belanja</th>
-                        <th className="py-2.5 px-2 text-center">TA</th>
-                        <th className="py-2.5 px-2 text-right">Pagu &amp; Kuota (1x)</th>
-                        <th className="py-2.5 px-2 text-center">Pemakaian</th>
-                        <th className="py-2.5 px-2 text-right">Total Kontrak</th>
-                        <th className="py-2.5 px-2 text-right">Sisa Pagu &amp; Pax</th>
-                        <th className="py-2.5 px-3 text-right">Aksi</th>
+                        <th className="py-2.5 px-3 min-w-[230px]">Kode Rekening &amp; Uraian Belanja</th>
+                        <th className="py-2.5 px-2 text-center w-14">TA</th>
+                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Pagu &amp; Kuota (1x)</th>
+                        <th className="py-2.5 px-2 text-center whitespace-nowrap">Pemakaian</th>
+                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Total Kontrak</th>
+                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Sisa Pagu &amp; Kuota</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
                       {filteredSummaries.map((item) => {
                         const { rekening } = item;
                         const inUse = item.jumlahPaket > 0;
+                        const isItemSuvenir = item.kategoriBelanja === 'souvenir';
+                        const itemUnitLower = isItemSuvenir ? 'unit' : 'pax';
                         const colorIdx = groupColorIndexByKey.get(item.subKegiatanGroupKey) ?? 0;
                         const badgeTheme =
                           item.subKegiatanGroupKey === '__unassigned__'
@@ -1840,13 +2184,23 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                             data-testid={`rekening-row-${rekening.id}`}
                             className="hover:bg-slate-50/70 align-top"
                           >
-                            <td className="py-2.5 px-3">
+                            <td className="py-2.5 px-3 min-w-[230px]">
                               <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5 tabular-nums">
                                 <span>{rekening.kodeRekening}</span>
                                 {item.isMakananMinuman && (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-sans text-[9px] font-bold">
-                                    <UtensilsCrossed className="w-2.5 h-2.5" />
-                                    Mamin
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-sans text-[9px] font-bold ${
+                                      isItemSuvenir
+                                        ? 'bg-fuchsia-100 border-fuchsia-300 text-fuchsia-900'
+                                        : 'bg-amber-100 border-amber-300 text-amber-900'
+                                    }`}
+                                  >
+                                    {isItemSuvenir ? (
+                                      <Gift className="w-2.5 h-2.5" />
+                                    ) : (
+                                      <UtensilsCrossed className="w-2.5 h-2.5" />
+                                    )}
+                                    {isItemSuvenir ? 'Souvenir/Cendera Mata' : 'Mamin'}
                                   </span>
                                 )}
                               </div>
@@ -1868,6 +2222,8 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                       className={`px-2 py-1 rounded-md border text-[10px] tabular-nums ${
                                         ru.isOverQuota
                                           ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                          : isItemSuvenir
+                                          ? 'bg-fuchsia-50/60 border-fuchsia-200 text-slate-800'
                                           : 'bg-amber-50/60 border-amber-200 text-slate-800'
                                       }`}
                                     >
@@ -1909,28 +2265,40 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                               {item.rincianUsage.length === 0 &&
                                 item.isMakananMinuman &&
                                 item.hargaPerPax !== undefined && (
-                                  <div className="text-[10px] text-amber-800 mt-0.5 tabular-nums">
-                                    SHS: {formatRupiah(item.hargaPerPax)}/pax
+                                  <div
+                                    className={`text-[10px] mt-0.5 tabular-nums ${
+                                      isItemSuvenir ? 'text-fuchsia-800' : 'text-amber-800'
+                                    }`}
+                                  >
+                                    SHS: {formatRupiah(item.hargaPerPax)}/{itemUnitLower}
                                   </div>
                                 )}
                             </td>
                             <td className="py-2.5 px-2 text-center font-semibold text-slate-700 tabular-nums">
                               {rekening.tahunAnggaran}
                             </td>
-                            <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap">
-                              <div className="font-bold text-slate-900">
+                            <td className="py-2.5 px-2 text-right tabular-nums">
+                              <div className="font-bold text-slate-900 whitespace-nowrap">
                                 {formatRupiah(rekening.paguAnggaran)}
                               </div>
                               {item.rincianUsage.length > 0 ? (
-                                <div className="text-[10px] font-semibold text-amber-800 mt-0.5">
+                                <div
+                                  className={`text-[10px] font-semibold mt-0.5 whitespace-normal max-w-[175px] ml-auto leading-snug ${
+                                    isItemSuvenir ? 'text-fuchsia-800' : 'text-amber-800'
+                                  }`}
+                                >
                                   Kuota:{' '}
                                   {item.maminTotals.summaryLabel ||
                                     `0 (${item.rincianUsage.length} komponen — siap diisi)`}
                                 </div>
                               ) : (
                                 item.kuotaPax !== undefined && (
-                                  <div className="text-[10px] font-semibold text-amber-800 mt-0.5">
-                                    Kuota: {item.kuotaPax.toLocaleString('id-ID')} pax
+                                  <div
+                                    className={`text-[10px] font-semibold mt-0.5 whitespace-nowrap ${
+                                      isItemSuvenir ? 'text-fuchsia-800' : 'text-amber-800'
+                                    }`}
+                                  >
+                                    Kuota: {item.kuotaPax.toLocaleString('id-ID')} {itemUnitLower}
                                   </div>
                                 )
                               )}
@@ -1955,7 +2323,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                 item.isMakananMinuman &&
                                 (item.kuotaPax !== undefined || item.totalPaxTerpakai > 0) && (
                                   <div className="text-[10px] text-slate-700">
-                                    {item.totalPaxTerpakai.toLocaleString('id-ID')} pax dipakai
+                                    {item.totalPaxTerpakai.toLocaleString('id-ID')} {itemUnitLower} dipakai
                                   </div>
                                 )
                               )}
@@ -1970,8 +2338,8 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                 </div>
                               )}
                             </td>
-                            <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap">
-                              <div className="font-bold">
+                            <td className="py-2.5 px-2 text-right tabular-nums">
+                              <div className="font-bold whitespace-nowrap">
                                 <span
                                   className={
                                     item.isOverBudget ? 'text-rose-700' : 'text-slate-800'
@@ -1990,7 +2358,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                               {item.rincianUsage.length > 0 ? (
                                 <div
                                   className={`text-[10px] font-semibold mt-0.5 ${
-                                    item.isOverPax ? 'text-rose-700' : 'text-amber-800'
+                                    item.isOverPax
+                                      ? 'text-rose-700'
+                                      : isItemSuvenir
+                                      ? 'text-fuchsia-800'
+                                      : 'text-amber-800'
                                   }`}
                                 >
                                   {item.isOverPax
@@ -2001,11 +2373,15 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                 item.sisaPax !== undefined && (
                                   <div
                                     className={`text-[10px] font-semibold mt-0.5 ${
-                                      item.isOverPax ? 'text-rose-700' : 'text-amber-800'
+                                      item.isOverPax
+                                        ? 'text-rose-700'
+                                        : isItemSuvenir
+                                        ? 'text-fuchsia-800'
+                                        : 'text-amber-800'
                                     }`}
                                   >
                                     Sisa: {item.isOverPax ? '-' : ''}
-                                    {Math.abs(item.sisaPax).toLocaleString('id-ID')} pax
+                                    {Math.abs(item.sisaPax).toLocaleString('id-ID')} {itemUnitLower}
                                   </div>
                                 )
                               )}

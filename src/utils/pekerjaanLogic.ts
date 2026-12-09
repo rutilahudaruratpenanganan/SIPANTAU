@@ -1,5 +1,7 @@
 import type {
   JenisPelaksanaan,
+  KategoriBelanjaKhusus,
+  KategoriBelanjaStored,
   MekanismePencairan,
   PaketMaminPemakaianItem,
   PaketPekerjaan,
@@ -38,6 +40,8 @@ export const MAX_HARGA_PER_PAX = 1_000_000_000;
 export const MAX_HARGA_REALISASI = 1_000_000_000_000;
 export const MAX_MAMIN_RINCIAN = 30;
 export const MAX_PPN_PERSEN = 100;
+export const SATUAN_MAMIN_ONLY_PRESETS = ['Orang', 'Dus', 'Kotak', 'Pax', 'Porsi', 'Box', 'Paket'];
+export const SATUAN_SUVENIR_PRESETS = ['Buah', 'Unit', 'Paket', 'Set', 'Exemplar', 'Kotak'];
 export const SATUAN_MAMIN_PRESETS = ['Orang', 'Dus', 'Pax', 'Kotak', 'Porsi', 'Paket', 'Buah', 'Unit'];
 export const MAX_KODE_SUBKEGIATAN = 100;
 export const MAX_NAMA_SUBKEGIATAN = 300;
@@ -270,47 +274,218 @@ export function matchPaketItemToRekeningItem(
 const MAKANAN_MINUMAN_TEXT_REGEX =
   /makanan\s*(?:dan|&)?\s*minuman|makan\s*(?:dan|&)?\s*minum|\bmamin\b|kudapan|snack\s*(?:rapat|kegiatan|tamu|peserta)?|jamuan\s*(?:tamu|rapat)?|konsumsi\s*(?:rapat|kegiatan|lapangan|peserta)|suvenir|souvenir|cendera\s*mata|cinderamata/i;
 
-// SIPD Kode Rekening Belanja Makanan dan Minuman (0052..0058) & Suvenir/Cendera Mata (0035):
+const MAMIN_ONLY_TEXT_REGEX =
+  /makanan\s*(?:dan|&)?\s*minuman|makan\s*(?:dan|&)?\s*minum|\bmamin\b|kudapan|snack\s*(?:rapat|kegiatan|tamu|peserta)?|jamuan\s*(?:tamu|rapat)?|konsumsi\s*(?:rapat|kegiatan|lapangan|peserta)/i;
+
+// SIPD Kode Rekening Belanja Makanan dan Minuman (0052..0058) & Souvenir/Cendera Mata (0035):
 // 5.1.02.01.01.0052..0058 / 5.1.02.01.01.0035 (baku SIPD) atau format Pemda 3-5 digit seperti 5.1.02.01.001.00052..00058 / 5.1.02.01.001.00035
-const MAKANAN_MINUMAN_REKENING_CODE_REGEX = /^5\.1\.02\.01\.0*1\.0*(?:35|5[2-8])(?:$|\.)/;
+// Mendukung baik kode rekening tunggal maupun gabungan "1.04.02.2.05.0001 5.1.02.01.001.00035".
+const MAKANAN_MINUMAN_REKENING_CODE_REGEX =
+  /(?:^|[\s.])5\.1\.02\.01\.0*1\.0*(?:35|5[2-8])(?:$|\.)/;
+const MAMIN_ONLY_REKENING_CODE_REGEX =
+  /(?:^|[\s.])5\.1\.02\.01\.0*1\.0*5[2-8](?:$|\.)/;
+const SUVENIR_REKENING_CODE_REGEX = /(?:^|[\s.])5\.1\.02\.01\.0*1\.0*35(?:$|\.)/;
+const SUVENIR_TEXT_REGEX = /suvenir|souvenir|cendera\s*mata|cinderamata|goodie\s*bag/i;
+
+export function isSuvenirRekeningOrText(
+  kodeRekening?: string,
+  ...texts: Array<string | undefined>
+): boolean {
+  const rawKode = (kodeRekening || '').trim();
+  if (rawKode && SUVENIR_REKENING_CODE_REGEX.test(rawKode)) {
+    return true;
+  }
+  const strippedKode = rawKode.replace(/\s+/g, '');
+  if (strippedKode && /^5\.1\.02\.01\.0*1\.0*35(?:$|\.)/.test(strippedKode)) {
+    return true;
+  }
+  return texts.some((txt) => Boolean(txt && SUVENIR_TEXT_REGEX.test(txt)));
+}
+
+export function isKodeRekeningMaminOnly(
+  kodeRekening?: string,
+  uraian?: string
+): boolean {
+  const rawKode = (kodeRekening || '').trim();
+  if (rawKode && MAMIN_ONLY_REKENING_CODE_REGEX.test(rawKode)) {
+    return true;
+  }
+  const cleanKode = rawKode.replace(/\s+/g, '');
+  if (cleanKode && /^5\.1\.02\.01\.0*1\.0*5[2-8](?:$|\.)/.test(cleanKode)) {
+    return true;
+  }
+  return Boolean(uraian && MAMIN_ONLY_TEXT_REGEX.test(uraian));
+}
+
+export function isTextMaminOnly(...texts: Array<string | undefined>): boolean {
+  return texts.some((txt) => Boolean(txt && MAMIN_ONLY_TEXT_REGEX.test(txt)));
+}
+
+export function getKodeRekeningKategoriAuto(
+  kodeRekening?: string,
+  ...texts: Array<string | undefined>
+): KategoriBelanjaKhusus {
+  if (isSuvenirRekeningOrText(kodeRekening, ...texts)) {
+    return 'souvenir';
+  }
+  if (isKodeRekeningMaminOnly(kodeRekening, ...texts) || isTextMaminOnly(...texts)) {
+    return 'mamin';
+  }
+  return 'reguler';
+}
 
 export function isKodeRekeningMakananMinuman(
   kodeRekening?: string,
   uraian?: string
 ): boolean {
-  const cleanKode = (kodeRekening || '').trim().replace(/\s+/g, '');
-  if (cleanKode && MAKANAN_MINUMAN_REKENING_CODE_REGEX.test(cleanKode)) {
+  const rawKode = (kodeRekening || '').trim();
+  if (rawKode && MAKANAN_MINUMAN_REKENING_CODE_REGEX.test(rawKode)) {
+    return true;
+  }
+  const cleanKode = rawKode.replace(/\s+/g, '');
+  if (cleanKode && /^5\.1\.02\.01\.0*1\.0*(?:35|5[2-8])(?:$|\.)/.test(cleanKode)) {
     return true;
   }
   return Boolean(uraian && MAKANAN_MINUMAN_TEXT_REGEX.test(uraian));
 }
 
-export function isRekeningMakananMinuman(
+export function getRekeningKategoriBelanja(
   rekening: Pick<
     RekeningAnggaran,
-    'kodeRekening' | 'uraian' | 'isMakananMinuman' | 'jumlahPax' | 'hargaPerPax' | 'maminRincian'
+    | 'kodeRekening'
+    | 'uraian'
+    | 'isMakananMinuman'
+    | 'kategoriBelanja'
+    | 'jumlahPax'
+    | 'hargaPerPax'
+    | 'maminRincian'
   >
-): boolean {
-  if (rekening.isMakananMinuman === true) return true;
-  if (rekening.isMakananMinuman === false) return false;
+): KategoriBelanjaKhusus {
+  if (rekening.isMakananMinuman === false) return 'reguler';
+  if (rekening.kategoriBelanja === 'souvenir' || rekening.kategoriBelanja === 'mamin') {
+    return rekening.kategoriBelanja;
+  }
+  if (isSuvenirRekeningOrText(rekening.kodeRekening, rekening.uraian)) {
+    return 'souvenir';
+  }
   if (
+    isKodeRekeningMaminOnly(rekening.kodeRekening, rekening.uraian) ||
+    isTextMaminOnly(rekening.uraian)
+  ) {
+    return 'mamin';
+  }
+  if (
+    Array.isArray(rekening.maminRincian) &&
+    rekening.maminRincian.some((r) => isSuvenirRekeningOrText('', r.uraian, r.spesifikasi))
+  ) {
+    return 'souvenir';
+  }
+  if (
+    rekening.isMakananMinuman === true ||
     typeof rekening.jumlahPax === 'number' ||
     typeof rekening.hargaPerPax === 'number' ||
     (Array.isArray(rekening.maminRincian) && rekening.maminRincian.length > 0)
   ) {
-    return true;
+    return 'mamin';
   }
-  return isKodeRekeningMakananMinuman(rekening.kodeRekening, rekening.uraian);
+  return 'reguler';
+}
+
+export function isRekeningMakananMinuman(
+  rekening: Pick<
+    RekeningAnggaran,
+    | 'kodeRekening'
+    | 'uraian'
+    | 'isMakananMinuman'
+    | 'kategoriBelanja'
+    | 'jumlahPax'
+    | 'hargaPerPax'
+    | 'maminRincian'
+  >
+): boolean {
+  return getRekeningKategoriBelanja(rekening) !== 'reguler';
 }
 
 export function isTextMakananMinuman(...texts: Array<string | undefined>): boolean {
   return texts.some((txt) => Boolean(txt && MAKANAN_MINUMAN_TEXT_REGEX.test(txt)));
 }
 
+export function getPaketKategoriBelanja(
+  paket: Pick<
+    PaketPekerjaan,
+    | 'isMakananMinuman'
+    | 'kategoriBelanja'
+    | 'jumlahPax'
+    | 'hargaPerPax'
+    | 'hargaRealisasi'
+    | 'maminPemakaian'
+    | 'kodeRekening'
+    | 'namaRekening'
+    | 'namaKegiatan'
+    | 'subKegiatan'
+    | 'pekerjaan'
+  >,
+  linkedRekening?: Pick<
+    RekeningAnggaran,
+    | 'kodeRekening'
+    | 'uraian'
+    | 'isMakananMinuman'
+    | 'kategoriBelanja'
+    | 'jumlahPax'
+    | 'hargaPerPax'
+    | 'maminRincian'
+  > | null
+): KategoriBelanjaKhusus {
+  if (paket.isMakananMinuman === false) return 'reguler';
+  if (paket.kategoriBelanja === 'souvenir' || paket.kategoriBelanja === 'mamin') {
+    return paket.kategoriBelanja;
+  }
+  if (linkedRekening) {
+    const rekKat = getRekeningKategoriBelanja(linkedRekening);
+    if (rekKat !== 'reguler') {
+      return rekKat;
+    }
+  }
+  if (
+    isSuvenirRekeningOrText(
+      paket.kodeRekening,
+      paket.namaRekening,
+      paket.namaKegiatan,
+      paket.subKegiatan,
+      paket.pekerjaan
+    )
+  ) {
+    return 'souvenir';
+  }
+  if (
+    isKodeRekeningMaminOnly(paket.kodeRekening, paket.namaRekening) ||
+    isTextMaminOnly(paket.namaRekening, paket.namaKegiatan, paket.subKegiatan, paket.pekerjaan)
+  ) {
+    return 'mamin';
+  }
+  if (
+    Array.isArray(paket.maminPemakaian) &&
+    paket.maminPemakaian.some((mi) => isSuvenirRekeningOrText('', mi.uraian, mi.spesifikasi))
+  ) {
+    return 'souvenir';
+  }
+  if (
+    paket.isMakananMinuman === true ||
+    typeof paket.jumlahPax === 'number' ||
+    typeof paket.hargaPerPax === 'number' ||
+    typeof paket.hargaRealisasi === 'number' ||
+    (Array.isArray(paket.maminPemakaian) && paket.maminPemakaian.length > 0)
+  ) {
+    return 'mamin';
+  }
+  return 'reguler';
+}
+
 export function isPaketMakananMinuman(
   paket: Pick<
     PaketPekerjaan,
     | 'isMakananMinuman'
+    | 'kategoriBelanja'
     | 'jumlahPax'
     | 'hargaPerPax'
     | 'hargaRealisasi'
@@ -322,24 +497,12 @@ export function isPaketMakananMinuman(
     | 'pekerjaan'
   >
 ): boolean {
-  if (paket.isMakananMinuman === true) return true;
-  if (paket.isMakananMinuman === false) return false;
-  if (
-    typeof paket.jumlahPax === 'number' ||
-    typeof paket.hargaPerPax === 'number' ||
-    typeof paket.hargaRealisasi === 'number' ||
-    (Array.isArray(paket.maminPemakaian) && paket.maminPemakaian.length > 0)
-  ) {
-    return true;
-  }
-  return (
-    isKodeRekeningMakananMinuman(paket.kodeRekening, paket.namaRekening) ||
-    isTextMakananMinuman(paket.namaKegiatan, paket.subKegiatan, paket.pekerjaan)
-  );
+  return getPaketKategoriBelanja(paket) !== 'reguler';
 }
 
 export interface MakananMinumanSummary {
   isActive: boolean;
+  kategoriBelanja: KategoriBelanjaKhusus;
   jumlahPax?: number;
   hargaPerPax?: number;
   hargaRealisasi?: number;
@@ -355,14 +518,15 @@ export interface MakananMinumanSummary {
 }
 
 /**
- * Menghitung ringkasan rincian Belanja Makanan & Minuman berdasarkan ketentuan:
- * - Perpres No. 33 Tahun 2020 (SHS sebagai batas tertinggi Harga/Pax)
- * - Prinsip At Cost (Harga Realisasi sesuai bukti kuitansi/nota & daftar hadir riil)
+ * Menghitung ringkasan rincian Belanja Makanan & Minuman serta Souvenir/Cendera Mata berdasarkan ketentuan:
+ * - Perpres No. 33 Tahun 2020 (SHS sebagai batas tertinggi Harga Satuan)
+ * - Prinsip At Cost (Harga Realisasi sesuai bukti kuitansi/nota & daftar hadir/penerima riil)
  */
 export function summarizeMakananMinuman(
   paket: Pick<
     PaketPekerjaan,
     | 'isMakananMinuman'
+    | 'kategoriBelanja'
     | 'jumlahPax'
     | 'hargaPerPax'
     | 'hargaRealisasi'
@@ -374,7 +538,8 @@ export function summarizeMakananMinuman(
     | 'pekerjaan'
   >
 ): MakananMinumanSummary {
-  const isActive = isPaketMakananMinuman(paket);
+  const kategoriBelanja = getPaketKategoriBelanja(paket);
+  const isActive = kategoriBelanja !== 'reguler';
   const rincianItems = normalizeMaminPemakaian(paket.maminPemakaian).filter(
     (item) => item.volume > 0 || item.uraian !== ''
   );
@@ -456,10 +621,13 @@ export function summarizeMakananMinuman(
 
   const satuanSummary =
     rincianTotals.summaryLabel ||
-    (jumlahPax !== undefined ? `${jumlahPax.toLocaleString('id-ID')} pax` : '');
+    (jumlahPax !== undefined
+      ? `${jumlahPax.toLocaleString('id-ID')} ${kategoriBelanja === 'souvenir' ? 'Unit' : 'pax'}`
+      : '');
 
   return {
     isActive,
+    kategoriBelanja,
     jumlahPax,
     hargaPerPax,
     hargaRealisasi,
@@ -911,6 +1079,7 @@ export interface RekeningValidationInput {
   tahunAnggaran: number;
   paguAnggaran: number;
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   maminRincian?: RekeningMaminItem[];
@@ -955,18 +1124,27 @@ export function validateRekeningAnggaranInput(
   const allowZeroQuota = input.paguAnggaran === 0;
   const hasRincianArray =
     Array.isArray(input.maminRincian) && input.maminRincian.length > 0;
+  const isSouvenirInput =
+    input.kategoriBelanja === 'souvenir' ||
+    (input.kategoriBelanja !== 'mamin' && isSuvenirRekeningOrText(cleanedKode, input.uraian));
   if (input.isMakananMinuman) {
     if (hasRincianArray) {
       if (input.maminRincian!.length > MAX_MAMIN_RINCIAN) {
-        return `Rincian Makanan & Minuman maksimal ${MAX_MAMIN_RINCIAN} baris item.`;
+        return isSouvenirInput
+          ? `Rincian Souvenir/Cendera Mata maksimal ${MAX_MAMIN_RINCIAN} baris item.`
+          : `Rincian Makanan & Minuman maksimal ${MAX_MAMIN_RINCIAN} baris item.`;
       }
       let sumVol = 0;
       for (let idx = 0; idx < input.maminRincian!.length; idx++) {
         const row = input.maminRincian![idx];
-        const rowLabel = `Baris Mamin #${idx + 1}`;
+        const rowLabel = isSouvenirInput
+          ? `Baris Souvenir/Cendera Mata #${idx + 1}`
+          : `Baris Mamin #${idx + 1}`;
         const rowUraian = (row.uraian || '').trim();
         if (!rowUraian) {
-          return `${rowLabel}: Uraian komponen makanan & minuman wajib diisi.`;
+          return isSouvenirInput
+            ? `${rowLabel}: Uraian item souvenir/cendera mata wajib diisi.`
+            : `${rowLabel}: Uraian komponen makanan & minuman wajib diisi.`;
         }
         if (rowUraian.length > 200) {
           return `${rowLabel}: Uraian maksimal 200 karakter.`;
@@ -976,7 +1154,9 @@ export function validateRekeningAnggaranInput(
         }
         const rowSatuan = (row.satuan || '').trim();
         if (!rowSatuan) {
-          return `${rowLabel}: Satuan (mis. Orang, Dus, Pax) wajib diisi.`;
+          return isSouvenirInput
+            ? `${rowLabel}: Satuan (mis. Buah, Unit, Paket) wajib diisi.`
+            : `${rowLabel}: Satuan (mis. Orang, Dus, Pax) wajib diisi.`;
         }
         if (rowSatuan.length > 40) {
           return `${rowLabel}: Satuan maksimal 40 karakter.`;
@@ -1012,7 +1192,9 @@ export function validateRekeningAnggaranInput(
         sumVol += row.volume;
       }
       if (sumVol > MAX_JUMLAH_PAX) {
-        return `Akumulasi volume seluruh rincian Mamin maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`;
+        return isSouvenirInput
+          ? `Akumulasi volume seluruh rincian Souvenir/Cendera Mata maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`
+          : `Akumulasi volume seluruh rincian Mamin maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`;
       }
     } else {
       if (allowZeroQuota) {
@@ -1032,7 +1214,9 @@ export function validateRekeningAnggaranInput(
           !Number.isInteger(input.jumlahPax) ||
           input.jumlahPax < 1
         ) {
-          return 'Kuota Jumlah Pax untuk rekening makanan dan minuman wajib diisi minimal 1 pax.';
+          return isSouvenirInput
+            ? 'Kuota Jumlah Unit/Buah untuk rekening Souvenir/Cendera Mata wajib diisi minimal 1 unit.'
+            : 'Kuota Jumlah Pax untuk rekening makanan dan minuman wajib diisi minimal 1 pax.';
         }
         if (input.jumlahPax > MAX_JUMLAH_PAX) {
           return `Kuota Jumlah Pax maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
@@ -1172,6 +1356,7 @@ export interface RekeningAnggaranSummary {
   serapanPersen: number;
   isOverBudget: boolean;
   isMakananMinuman: boolean;
+  kategoriBelanja: KategoriBelanjaKhusus;
   kuotaPax?: number;
   hargaPerPax?: number;
   totalPaxTerpakai: number;
@@ -1398,7 +1583,8 @@ export function summarizeRekeningAnggaran(
       const pagu = Number.isFinite(rekening.paguAnggaran) ? rekening.paguAnggaran : 0;
       const sisaPagu = pagu - totalNilaiKontrak;
       const serapanPersen = pagu > 0 ? Math.round((totalNilaiKontrak / pagu) * 100) : 0;
-      const isMamin = isRekeningMakananMinuman(rekening);
+      const kategoriBelanja = getRekeningKategoriBelanja(rekening);
+      const isMamin = kategoriBelanja !== 'reguler';
       const legacyKuotaPax =
         typeof rekening.jumlahPax === 'number' &&
         Number.isFinite(rekening.jumlahPax) &&
@@ -1436,6 +1622,7 @@ export function summarizeRekeningAnggaran(
         serapanPersen,
         isOverBudget: totalNilaiKontrak > pagu,
         isMakananMinuman: isMamin,
+        kategoriBelanja,
         kuotaPax,
         hargaPerPax,
         totalPaxTerpakai,
@@ -1711,6 +1898,7 @@ export interface RolloverRekeningCandidate {
   paguAnggaran: number;
   sourcePaguAnggaran: number;
   isMakananMinuman: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   sourceJumlahPax?: number;
   hargaPerPax?: number;
@@ -1767,7 +1955,8 @@ export function buildRolloverRekeningPreview(
     }
     existingTargetKeys.add(targetKey);
     const sourcePagu = Number.isFinite(src.paguAnggaran) ? src.paguAnggaran : 0;
-    const isMamin = isRekeningMakananMinuman(src);
+    const sourceKategori = getRekeningKategoriBelanja(src);
+    const isMamin = sourceKategori !== 'reguler';
     const normalizedSourceRincian = normalizeMaminRincian(src.maminRincian).filter(
       (r) => r.uraian !== ''
     );
@@ -1810,6 +1999,11 @@ export function buildRolloverRekeningPreview(
             sourceHargaPerPax !== undefined ||
             normalizedSourceRincian.length > 0))
     );
+    const effectiveKategori: KategoriBelanjaStored | undefined = effectiveIsMamin
+      ? sourceKategori === 'souvenir'
+        ? 'souvenir'
+        : 'mamin'
+      : undefined;
 
     candidates.push({
       sourceRekeningId: src.id,
@@ -1820,6 +2014,7 @@ export function buildRolloverRekeningPreview(
       paguAnggaran: copyPaguNominal ? sourcePagu : 0,
       sourcePaguAnggaran: sourcePagu,
       isMakananMinuman: effectiveIsMamin,
+      kategoriBelanja: effectiveKategori,
       jumlahPax: copyPaguNominal
         ? sourceJumlahPax
         : effectiveIsMamin
@@ -2279,6 +2474,7 @@ export interface PaketValidationInput {
   hps?: number;
   nilaiKontrak?: number;
   isMakananMinuman?: boolean;
+  kategoriBelanja?: KategoriBelanjaStored;
   jumlahPax?: number;
   hargaPerPax?: number;
   hargaRealisasi?: number;
@@ -2350,18 +2546,30 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
 
   const hasMaminItems =
     Array.isArray(input.maminPemakaian) && input.maminPemakaian.length > 0;
+  const isSouvenirPaket =
+    input.kategoriBelanja === 'souvenir' ||
+    (input.kategoriBelanja !== 'mamin' &&
+      (input.matchedRekening
+        ? getRekeningKategoriBelanja(input.matchedRekening) === 'souvenir'
+        : isSuvenirRekeningOrText('', input.namaKegiatan, input.subKegiatan)));
   if (input.isMakananMinuman) {
     if (hasMaminItems) {
       if (input.maminPemakaian!.length > MAX_MAMIN_RINCIAN) {
-        return `Rincian pemakaian Makanan & Minuman maksimal ${MAX_MAMIN_RINCIAN} baris.`;
+        return isSouvenirPaket
+          ? `Rincian pemakaian Souvenir/Cendera Mata maksimal ${MAX_MAMIN_RINCIAN} baris.`
+          : `Rincian pemakaian Makanan & Minuman maksimal ${MAX_MAMIN_RINCIAN} baris.`;
       }
       let sumVol = 0;
       for (let idx = 0; idx < input.maminPemakaian!.length; idx++) {
         const row = input.maminPemakaian![idx];
-        const rowLabel = `Item Mamin #${idx + 1}`;
+        const rowLabel = isSouvenirPaket
+          ? `Item Souvenir/Cendera Mata #${idx + 1}`
+          : `Item Mamin #${idx + 1}`;
         const rowUraian = (row.uraian || '').trim();
         if (!rowUraian) {
-          return `${rowLabel}: Uraian komponen makanan & minuman wajib diisi.`;
+          return isSouvenirPaket
+            ? `${rowLabel}: Uraian item souvenir/cendera mata wajib diisi.`
+            : `${rowLabel}: Uraian komponen makanan & minuman wajib diisi.`;
         }
         if (rowUraian.length > 200) {
           return `${rowLabel}: Uraian maksimal 200 karakter.`;
@@ -2371,7 +2579,9 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
         }
         const rowSatuan = (row.satuan || '').trim();
         if (!rowSatuan) {
-          return `${rowLabel}: Satuan (Orang/Dus/Pax) wajib diisi.`;
+          return isSouvenirPaket
+            ? `${rowLabel}: Satuan (Buah/Unit/Paket) wajib diisi.`
+            : `${rowLabel}: Satuan (Orang/Dus/Pax) wajib diisi.`;
         }
         if (rowSatuan.length > 40) {
           return `${rowLabel}: Satuan maksimal 40 karakter.`;
@@ -2413,7 +2623,9 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
         sumVol += row.volume;
       }
       if (sumVol > MAX_JUMLAH_PAX) {
-        return `Total volume seluruh item Mamin maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`;
+        return isSouvenirPaket
+          ? `Total volume seluruh item Souvenir/Cendera Mata maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`
+          : `Total volume seluruh item Mamin maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')}.`;
       }
     } else {
       if (
@@ -2422,7 +2634,9 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
         !Number.isInteger(input.jumlahPax) ||
         input.jumlahPax < 1
       ) {
-        return 'Jumlah Pax untuk belanja makanan dan minuman wajib diisi minimal 1 pax.';
+        return isSouvenirPaket
+          ? 'Jumlah Unit/Buah untuk belanja Souvenir/Cendera Mata wajib diisi minimal 1 unit.'
+          : 'Jumlah Pax untuk belanja makanan dan minuman wajib diisi minimal 1 pax.';
       }
       if (input.jumlahPax > MAX_JUMLAH_PAX) {
         return `Jumlah Pax maksimal ${MAX_JUMLAH_PAX.toLocaleString('id-ID')} pax.`;
@@ -2432,7 +2646,9 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
         !Number.isFinite(input.hargaPerPax) ||
         input.hargaPerPax < 0
       ) {
-        return 'Harga / Pax (SHS) untuk belanja makanan dan minuman wajib diisi (minimal Rp 0).';
+        return isSouvenirPaket
+          ? 'Harga Satuan (SHS) untuk belanja Souvenir/Cendera Mata wajib diisi (minimal Rp 0).'
+          : 'Harga / Pax (SHS) untuk belanja makanan dan minuman wajib diisi (minimal Rp 0).';
       }
       if (input.hargaPerPax > MAX_HARGA_PER_PAX) {
         return `Harga / Pax maksimal ${formatRupiah(MAX_HARGA_PER_PAX)}.`;
@@ -2707,15 +2923,24 @@ export function filterPaketPekerjaan(
         ...item,
         kodeRekening: paguInfo.kodeRekening || item.kodeRekening,
         namaRekening: paguInfo.namaRekening || item.namaRekening,
+        kategoriBelanja:
+          item.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
       });
       const matchMamin =
         maminSum.isActive &&
-        ('makanan dan minuman'.includes(q) ||
-          'makanan & minuman'.includes(q) ||
-          'mamin'.includes(q) ||
-          'pax'.includes(q) ||
-          (typeof maminSum.jumlahPax === 'number' &&
-            `${maminSum.jumlahPax} pax`.includes(q)) ||
+        ((maminSum.kategoriBelanja === 'mamin' &&
+          ('makanan dan minuman'.includes(q) ||
+            'makanan & minuman'.includes(q) ||
+            'mamin'.includes(q) ||
+            'pax'.includes(q) ||
+            (typeof maminSum.jumlahPax === 'number' &&
+              `${maminSum.jumlahPax} pax`.includes(q)))) ||
+          (maminSum.kategoriBelanja === 'souvenir' &&
+            ('souvenir/cendera mata'.includes(q) ||
+              'souvenir'.includes(q) ||
+              'suvenir'.includes(q) ||
+              'cendera mata'.includes(q) ||
+              'cinderamata'.includes(q))) ||
           maminSum.rincianItems.some(
             (mi) =>
               mi.uraian.toLowerCase().includes(q) ||
@@ -3005,6 +3230,8 @@ export function buildPekerjaanCsvContent(
       ...item,
       kodeRekening: paguInfo.kodeRekening || item.kodeRekening,
       namaRekening: paguInfo.namaRekening || item.namaRekening,
+      kategoriBelanja:
+        item.kategoriBelanja ?? paguInfo.rekening?.kategoriBelanja,
     });
     const maminRincianDetail =
       maminInfo.rincianItems.length > 0
@@ -3076,7 +3303,13 @@ export function buildPekerjaanCsvContent(
       String(paguInfo.paguAnggaran || 0),
       typeof item.hps === 'number' ? String(item.hps) : '',
       String(item.nilaiKontrak ?? 0),
-      escapeCsv(maminInfo.isActive ? 'Ya' : 'Tidak'),
+      escapeCsv(
+        maminInfo.kategoriBelanja === 'souvenir'
+          ? 'Souvenir/Cendera Mata'
+          : maminInfo.kategoriBelanja === 'mamin'
+          ? 'Ya'
+          : 'Tidak'
+      ),
       maminInfo.jumlahPax !== undefined ? String(maminInfo.jumlahPax) : '',
       maminInfo.hargaPerPax !== undefined ? String(maminInfo.hargaPerPax) : '',
       maminInfo.estimasiTotal !== undefined ? String(maminInfo.estimasiTotal) : '',

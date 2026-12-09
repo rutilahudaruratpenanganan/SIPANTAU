@@ -6,6 +6,7 @@ import {
   ArrowUp,
   BriefcaseBusiness,
   Check,
+  Gift,
   Landmark,
   Plus,
   RotateCcw,
@@ -15,6 +16,8 @@ import {
 } from 'lucide-react';
 import {
   JenisPelaksanaan,
+  KategoriBelanjaKhusus,
+  KategoriBelanjaStored,
   MekanismePencairan,
   PaketMaminPemakaianItem,
   PaketPekerjaan,
@@ -44,7 +47,8 @@ import {
   MAX_TERMIN_PEKERJAAN,
   MEKANISME_PENCAIRAN_LIST,
   MIN_TAHUN_ANGGARAN,
-  SATUAN_MAMIN_PRESETS,
+  SATUAN_MAMIN_ONLY_PRESETS,
+  SATUAN_SUVENIR_PRESETS,
   SKEMA_KONTRAK_LIST,
   SKEMA_PEMBAYARAN_LIST,
   STATUS_PENCAIRAN_LIST,
@@ -61,13 +65,13 @@ import {
   formatRupiah,
   formatTanggalDdMmYyyy,
   formatTanggalDisplay,
+  getKodeRekeningKategoriAuto,
   getPaketDurasiHariKerja,
+  getPaketKategoriBelanja,
   getPaketTahunAnggaran,
+  getRekeningKategoriBelanja,
   getTodayLocalIso,
   groupRekeningSummariesBySubKegiatan,
-  isKodeRekeningMakananMinuman,
-  isRekeningMakananMinuman,
-  isTextMakananMinuman,
   matchPaketItemToRekeningItem,
   normalizeMaminPemakaian,
   normalizeMaminRincian,
@@ -83,6 +87,8 @@ import {
   validatePaketPekerjaanInput,
   validateRekeningAnggaranInput,
 } from '../utils/pekerjaanLogic';
+
+type KategoriOverrideMode = 'auto' | 'mamin' | 'souvenir' | 'off';
 
 import {
   TahunAnggaranFilter,
@@ -135,7 +141,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   const [nilaiKontrak, setNilaiKontrak] = useState<number | undefined>(undefined);
   const [nilaiKontrakText, setNilaiKontrakText] = useState<string>('');
   const [hasManualKontrakEdit, setHasManualKontrakEdit] = useState<boolean>(false);
-  const [maminOverride, setMaminOverride] = useState<'auto' | 'manual_on' | 'manual_off'>('auto');
+  const [maminOverride, setMaminOverride] = useState<KategoriOverrideMode>('auto');
   const [maminPemakaian, setMaminPemakaian] = useState<PaketMaminPemakaianItem[]>([]);
   const [jumlahPax, setJumlahPax] = useState<number | undefined>(undefined);
   const [jumlahPaxText, setJumlahPaxText] = useState<string>('');
@@ -171,7 +177,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   const [newRekPagu, setNewRekPagu] = useState<number>(0);
   const [newRekPaguText, setNewRekPaguText] = useState('');
   const [newRekHasManualPaguEdit, setNewRekHasManualPaguEdit] = useState(false);
-  const [newRekMaminOverride, setNewRekMaminOverride] = useState<'auto' | 'manual_on' | 'manual_off'>('auto');
+  const [newRekMaminOverride, setNewRekMaminOverride] = useState<KategoriOverrideMode>('auto');
   const [newRekMaminRincian, setNewRekMaminRincian] = useState<RekeningMaminItem[]>([]);
   const [newRekJumlahPax, setNewRekJumlahPax] = useState<number | undefined>(undefined);
   const [newRekJumlahPaxText, setNewRekJumlahPaxText] = useState('');
@@ -285,10 +291,16 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         typeof initialPaket.hargaPerPax === 'number' ||
         typeof initialPaket.hargaRealisasi === 'number' ||
         existingPemakaian.length > 0;
-      if (initialPaket.isMakananMinuman === true || hasMaminNumeric) {
-        setMaminOverride('manual_on');
-      } else if (initialPaket.isMakananMinuman === false) {
-        setMaminOverride('manual_off');
+      if (initialPaket.isMakananMinuman === false) {
+        setMaminOverride('off');
+      } else if (
+        initialPaket.kategoriBelanja === 'souvenir' ||
+        initialPaket.kategoriBelanja === 'mamin'
+      ) {
+        setMaminOverride(initialPaket.kategoriBelanja);
+      } else if (initialPaket.isMakananMinuman === true || hasMaminNumeric) {
+        const resolvedKat = getPaketKategoriBelanja(initialPaket, matchedRek);
+        setMaminOverride(resolvedKat === 'souvenir' ? 'souvenir' : 'mamin');
       } else {
         setMaminOverride('auto');
       }
@@ -639,31 +651,48 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     maminPemakaian,
   ]);
 
-  const autoDetectedMamin = useMemo(
-    () =>
-      (selectedRekening ? isRekeningMakananMinuman(selectedRekening) : false) ||
-      isTextMakananMinuman(namaKegiatan, subKegiatan, pekerjaan),
-    [selectedRekening, namaKegiatan, subKegiatan, pekerjaan]
-  );
+  const autoKategori = useMemo<KategoriBelanjaKhusus>(() => {
+    if (selectedRekening) {
+      const rekKat = getRekeningKategoriBelanja(selectedRekening);
+      if (rekKat !== 'reguler') return rekKat;
+    }
+    return getKodeRekeningKategoriAuto(undefined, namaKegiatan, subKegiatan, pekerjaan);
+  }, [selectedRekening, namaKegiatan, subKegiatan, pekerjaan]);
 
-  const effectiveIsMamin =
-    maminOverride === 'manual_on'
-      ? true
-      : maminOverride === 'manual_off'
-      ? false
-      : autoDetectedMamin;
+  const effectiveKategori: KategoriBelanjaKhusus =
+    maminOverride === 'mamin'
+      ? 'mamin'
+      : maminOverride === 'souvenir'
+      ? 'souvenir'
+      : maminOverride === 'off'
+      ? 'reguler'
+      : autoKategori;
 
-  const autoDetectedNewRekMamin = useMemo(
-    () => isKodeRekeningMakananMinuman(newRekKode, newRekUraian),
+  const effectiveIsMamin = effectiveKategori !== 'reguler';
+  const isPaketMamin = effectiveKategori === 'mamin';
+  const isPaketSuvenir = effectiveKategori === 'souvenir';
+  const storedPaketKategoriBelanja: KategoriBelanjaStored | undefined =
+    effectiveKategori === 'reguler' ? undefined : effectiveKategori;
+
+  const autoNewRekKategori = useMemo(
+    () => getKodeRekeningKategoriAuto(newRekKode, newRekUraian),
     [newRekKode, newRekUraian]
   );
 
-  const effectiveNewRekIsMamin =
-    newRekMaminOverride === 'manual_on'
-      ? true
-      : newRekMaminOverride === 'manual_off'
-      ? false
-      : autoDetectedNewRekMamin;
+  const effectiveNewRekKategori: KategoriBelanjaKhusus =
+    newRekMaminOverride === 'mamin'
+      ? 'mamin'
+      : newRekMaminOverride === 'souvenir'
+      ? 'souvenir'
+      : newRekMaminOverride === 'off'
+      ? 'reguler'
+      : autoNewRekKategori;
+
+  const effectiveNewRekIsMamin = effectiveNewRekKategori !== 'reguler';
+  const isNewRekMamin = effectiveNewRekKategori === 'mamin';
+  const isNewRekSuvenir = effectiveNewRekKategori === 'souvenir';
+  const storedNewRekKategoriBelanja: KategoriBelanjaStored | undefined =
+    effectiveNewRekKategori === 'reguler' ? undefined : effectiveNewRekKategori;
 
   const newRekMaminTotals = useMemo(
     () => computeRekeningMaminTotals(newRekMaminRincian),
@@ -693,30 +722,42 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   ]);
 
   useEffect(() => {
+    if (!isOpen || !showInlineNewRekening || !effectiveNewRekIsMamin) return;
     if (
-      !isOpen ||
-      !showInlineNewRekening ||
-      !effectiveNewRekIsMamin ||
-      newRekMaminRincian.length > 0 ||
-      newRekJumlahPax !== undefined ||
-      newRekHargaPerPax !== undefined
+      newRekMaminRincian.length === 0 &&
+      newRekJumlahPax === undefined &&
+      newRekHargaPerPax === undefined
     ) {
+      setNewRekMaminRincian([
+        {
+          id: createMaminRincianId(1),
+          uraian: '',
+          spesifikasi: '',
+          volume: 0,
+          satuan: isNewRekSuvenir ? 'Buah' : 'Pax',
+        },
+      ]);
       return;
     }
-    setNewRekMaminRincian([
-      {
-        id: createMaminRincianId(1),
-        uraian: '',
-        spesifikasi: '',
-        volume: 0,
-        satuan: 'Pax',
-      },
-    ]);
+    if (
+      newRekMaminRincian.length === 1 &&
+      !newRekMaminRincian[0].uraian.trim() &&
+      newRekMaminRincian[0].volume === 0 &&
+      newRekMaminRincian[0].hargaSatuan === undefined
+    ) {
+      if (isNewRekSuvenir && newRekMaminRincian[0].satuan === 'Pax') {
+        setNewRekMaminRincian([{ ...newRekMaminRincian[0], satuan: 'Buah' }]);
+      } else if (isNewRekMamin && newRekMaminRincian[0].satuan === 'Buah') {
+        setNewRekMaminRincian([{ ...newRekMaminRincian[0], satuan: 'Pax' }]);
+      }
+    }
   }, [
     isOpen,
     showInlineNewRekening,
     effectiveNewRekIsMamin,
-    newRekMaminRincian.length,
+    isNewRekSuvenir,
+    isNewRekMamin,
+    newRekMaminRincian,
     newRekJumlahPax,
     newRekHargaPerPax,
   ]);
@@ -751,6 +792,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     () =>
       summarizeMakananMinuman({
         isMakananMinuman: effectiveIsMamin,
+        kategoriBelanja: storedPaketKategoriBelanja,
         jumlahPax: showMultiRowMaminTable ? undefined : jumlahPax,
         hargaPerPax: showMultiRowMaminTable ? undefined : hargaPerPax,
         hargaRealisasi: showMultiRowMaminTable ? undefined : hargaRealisasi,
@@ -763,6 +805,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       }),
     [
       effectiveIsMamin,
+      storedPaketKategoriBelanja,
       showMultiRowMaminTable,
       activeMaminRowsForSummary,
       jumlahPax,
@@ -774,6 +817,55 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       pekerjaan,
     ]
   );
+
+  // Auto-open multi-row Mamin/Souvenir table when active without legacy pax values (including Edit on legacy Souvenir)
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !effectiveIsMamin ||
+      hasMasterRincian ||
+      jumlahPax !== undefined ||
+      hargaPerPax !== undefined ||
+      hargaRealisasi !== undefined
+    ) {
+      return;
+    }
+    if (maminPemakaian.length === 0) {
+      setMaminPemakaian([
+        {
+          id: `pktmamin-${Date.now()}-1`,
+          uraian: '',
+          spesifikasi: '',
+          volume: 0,
+          satuan: isPaketSuvenir ? 'Buah' : 'Pax',
+        },
+      ]);
+      return;
+    }
+    if (
+      maminPemakaian.length === 1 &&
+      !maminPemakaian[0].rekeningRincianId &&
+      !maminPemakaian[0].uraian.trim() &&
+      maminPemakaian[0].volume === 0 &&
+      maminPemakaian[0].hargaSatuan === undefined
+    ) {
+      if (isPaketSuvenir && maminPemakaian[0].satuan === 'Pax') {
+        setMaminPemakaian([{ ...maminPemakaian[0], satuan: 'Buah' }]);
+      } else if (isPaketMamin && maminPemakaian[0].satuan === 'Buah') {
+        setMaminPemakaian([{ ...maminPemakaian[0], satuan: 'Pax' }]);
+      }
+    }
+  }, [
+    isOpen,
+    effectiveIsMamin,
+    hasMasterRincian,
+    isPaketSuvenir,
+    isPaketMamin,
+    maminPemakaian,
+    jumlahPax,
+    hargaPerPax,
+    hargaRealisasi,
+  ]);
 
   useEffect(() => {
     if (!isOpen || !effectiveIsMamin || hasManualKontrakEdit) return;
@@ -828,7 +920,11 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   };
 
   const handleSelectRekening = (nextId: string) => {
+    if (nextId === selectedRekeningId) return;
     setSelectedRekeningId(nextId);
+    setMaminOverride('auto');
+    setHasManualKontrakEdit(false);
+
     if (!nextId) {
       if (isEditing && initialPaket && !initialPaket.rekeningId) {
         const legacyPagu = initialPaket.nilaiAnggaran || 0;
@@ -838,8 +934,16 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         setNilaiAnggaran(0);
         setNilaiAnggaranText('');
       }
+      setMaminPemakaian([]);
+      setJumlahPax(undefined);
+      setJumlahPaxText('');
+      setHargaPerPax(undefined);
+      setHargaPerPaxText('');
+      setHargaRealisasi(undefined);
+      setHargaRealisasiText('');
       return;
     }
+
     const found = effectiveRekeningList.find((r) => r.id === nextId);
     if (found) {
       setNilaiAnggaran(found.paguAnggaran);
@@ -850,17 +954,53 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       if (resolvedSub && !subKegiatan.trim()) {
         setSubKegiatan(resolvedSub);
       }
-      if (found.maminRincian && found.maminRincian.length > 0) {
-        setMaminPemakaian((prev) =>
-          mergeRekeningRincianIntoPemakaian(found.maminRincian, prev)
+
+      const isReturningToInitialRek = Boolean(
+        isEditing && initialPaket && initialPaket.rekeningId === found.id
+      );
+      if (isReturningToInitialRek && initialPaket) {
+        const savedPemakaian = normalizeMaminPemakaian(initialPaket.maminPemakaian);
+        setMaminPemakaian(
+          found.maminRincian && found.maminRincian.length > 0
+            ? mergeRekeningRincianIntoPemakaian(found.maminRincian, savedPemakaian)
+            : savedPemakaian
         );
-      } else if (
-        isRekeningMakananMinuman(found) &&
-        found.hargaPerPax !== undefined &&
-        hargaPerPax === undefined
-      ) {
+        setJumlahPax(initialPaket.jumlahPax);
+        setJumlahPaxText(
+          typeof initialPaket.jumlahPax === 'number'
+            ? initialPaket.jumlahPax.toLocaleString('id-ID')
+            : ''
+        );
+        setHargaPerPax(initialPaket.hargaPerPax ?? found.hargaPerPax);
+        setHargaPerPaxText(
+          typeof (initialPaket.hargaPerPax ?? found.hargaPerPax) === 'number'
+            ? (initialPaket.hargaPerPax ?? found.hargaPerPax)!.toLocaleString('id-ID')
+            : ''
+        );
+        setHargaRealisasi(initialPaket.hargaRealisasi);
+        setHargaRealisasiText(
+          typeof initialPaket.hargaRealisasi === 'number'
+            ? initialPaket.hargaRealisasi.toLocaleString('id-ID')
+            : ''
+        );
+        return;
+      }
+
+      if (found.maminRincian && found.maminRincian.length > 0) {
+        setMaminPemakaian(mergeRekeningRincianIntoPemakaian(found.maminRincian, []));
+      } else {
+        setMaminPemakaian([]);
+      }
+      setJumlahPax(undefined);
+      setJumlahPaxText('');
+      setHargaRealisasi(undefined);
+      setHargaRealisasiText('');
+      if (getRekeningKategoriBelanja(found) !== 'reguler' && found.hargaPerPax !== undefined) {
         setHargaPerPax(found.hargaPerPax);
         setHargaPerPaxText(found.hargaPerPax.toLocaleString('id-ID'));
+      } else {
+        setHargaPerPax(undefined);
+        setHargaPerPaxText('');
       }
     }
   };
@@ -870,7 +1010,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     const parsedTa = Number(newRekTahunText.trim());
     const effectiveNewMaminFlag: boolean | undefined = effectiveNewRekIsMamin
       ? true
-      : autoDetectedNewRekMamin
+      : autoNewRekKategori !== 'reguler'
       ? false
       : undefined;
     const preparedNewRincian =
@@ -899,6 +1039,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         tahunAnggaran: Number.isInteger(parsedTa) ? parsedTa : NaN,
         paguAnggaran: newRekPagu,
         isMakananMinuman: effectiveNewRekIsMamin,
+        kategoriBelanja: storedNewRekKategoriBelanja,
         jumlahPax: derivedNewPax,
         hargaPerPax: effectiveNewRekIsMamin ? newRekHargaPerPax : undefined,
         maminRincian: preparedNewRincian,
@@ -920,12 +1061,15 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         tahunAnggaran: parsedTa,
         paguAnggaran: newRekPagu,
         isMakananMinuman: effectiveNewMaminFlag,
+        kategoriBelanja: storedNewRekKategoriBelanja,
         jumlahPax: derivedNewPax,
         hargaPerPax: effectiveNewRekIsMamin ? newRekHargaPerPax : undefined,
         maminRincian: preparedNewRincian,
       });
       setJustCreatedRekening(created);
       setSelectedRekeningId(created.id);
+      setMaminOverride('auto');
+      setHasManualKontrakEdit(false);
       setNilaiAnggaran(created.paguAnggaran);
       setNilaiAnggaranText(created.paguAnggaran.toLocaleString('id-ID'));
       setTahunAnggaranText(String(created.tahunAnggaran));
@@ -933,16 +1077,20 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         setSubKegiatan(created.subKegiatan);
       }
       if (created.maminRincian && created.maminRincian.length > 0) {
-        setMaminPemakaian((prev) =>
-          mergeRekeningRincianIntoPemakaian(created.maminRincian, prev)
-        );
-      } else if (
-        isRekeningMakananMinuman(created) &&
-        created.hargaPerPax !== undefined &&
-        hargaPerPax === undefined
-      ) {
+        setMaminPemakaian(mergeRekeningRincianIntoPemakaian(created.maminRincian, []));
+      } else {
+        setMaminPemakaian([]);
+      }
+      setJumlahPax(undefined);
+      setJumlahPaxText('');
+      setHargaRealisasi(undefined);
+      setHargaRealisasiText('');
+      if (getRekeningKategoriBelanja(created) !== 'reguler' && created.hargaPerPax !== undefined) {
         setHargaPerPax(created.hargaPerPax);
         setHargaPerPaxText(created.hargaPerPax.toLocaleString('id-ID'));
+      } else {
+        setHargaPerPax(undefined);
+        setHargaPerPaxText('');
       }
       setShowInlineNewRekening(false);
       setNewRekKode('');
@@ -1062,7 +1210,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         uraian: '',
         spesifikasi: '',
         volume: 0,
-        satuan: 'Pax',
+        satuan: isPaketSuvenir ? 'Buah' : 'Pax',
       },
     ]);
   };
@@ -1079,10 +1227,13 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
     setMaminPemakaian([
       {
         id: `pktmamin-${Date.now()}-1`,
-        uraian: subKegiatan.trim() || pekerjaan.trim() || 'Konsumsi Rapat',
+        uraian:
+          subKegiatan.trim() ||
+          pekerjaan.trim() ||
+          (isPaketSuvenir ? 'Goodie Bag / Souvenir' : 'Konsumsi Rapat'),
         spesifikasi: '',
         volume: jumlahPax ?? 0,
-        satuan: 'Pax',
+        satuan: isPaketSuvenir ? 'Buah' : 'Pax',
         ...(hargaPerPax !== undefined ? { hargaSatuan: hargaPerPax } : {}),
         ...(hargaRealisasi !== undefined
           ? {
@@ -1097,7 +1248,29 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
   };
 
   const handleLoadInlineDpaSample = () => {
-    setNewRekMaminOverride('manual_on');
+    if (isNewRekSuvenir) {
+      setNewRekMaminOverride('souvenir');
+      setNewRekMaminRincian([
+        {
+          id: createMaminRincianId(1),
+          uraian: 'Goodie Bag',
+          spesifikasi: 'Souvenir berlogo',
+          volume: 359,
+          satuan: 'Buah',
+          hargaSatuan: 100000,
+          ppnPersen: 11,
+        },
+        {
+          id: createMaminRincianId(2),
+          uraian: 'Tumbler / Plakat Cendera Mata',
+          spesifikasi: 'Keperluan Souvenir/Cendera Mata kegiatan',
+          volume: 100,
+          satuan: 'Unit',
+        },
+      ]);
+      return;
+    }
+    setNewRekMaminOverride('mamin');
     setNewRekMaminRincian([
       {
         id: createMaminRincianId(1),
@@ -1308,7 +1481,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
 
     const effectiveMaminFlag: boolean | undefined = effectiveIsMamin
       ? true
-      : autoDetectedMamin
+      : autoKategori !== 'reguler'
       ? false
       : undefined;
 
@@ -1337,7 +1510,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         preparedMaminPemakaian.filter((r) => r.volume > 0).length === 0)
     ) {
       setErrorMessage(
-        'Isi minimal 1 komponen makanan & minuman (volume minimal 1) untuk kegiatan ini.'
+        isPaketSuvenir
+          ? 'Isi minimal 1 item Souvenir/Cendera Mata (volume minimal 1) untuk kegiatan ini.'
+          : 'Isi minimal 1 komponen makanan & minuman (volume minimal 1) untuk kegiatan ini.'
       );
       return;
     }
@@ -1380,6 +1555,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
       hps,
       nilaiKontrak,
       isMakananMinuman: effectiveIsMamin,
+      kategoriBelanja: storedPaketKategoriBelanja,
       jumlahPax: effectiveJumlahPax,
       hargaPerPax: effectiveHargaPerPax,
       hargaRealisasi: effectiveHargaRealisasi,
@@ -1423,6 +1599,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
           hps,
           nilaiKontrak,
           isMakananMinuman: effectiveMaminFlag,
+          kategoriBelanja: storedPaketKategoriBelanja,
           jumlahPax: effectiveJumlahPax,
           hargaPerPax: effectiveHargaPerPax,
           hargaRealisasi: effectiveHargaRealisasi,
@@ -1615,13 +1792,22 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         <optgroup key={group.groupKey} label={groupLabel}>
                           {group.items.map((sum) => {
                             const rek = sum.rekening;
+                            const isRekSuvenir = sum.kategoriBelanja === 'souvenir';
+                            const optUnitLower = isRekSuvenir ? 'unit' : 'pax';
+                            const katTag =
+                              sum.kategoriBelanja === 'souvenir'
+                                ? '[Souvenir/Cendera Mata] '
+                                : sum.kategoriBelanja === 'mamin'
+                                ? '[Mamin] '
+                                : '';
                             const sisaLabel = `Sisa ${sum.isOverBudget ? '-' : ''}${formatRupiah(Math.abs(sum.sisaPagu))}`;
                             const paxLabel =
                               sum.kuotaPax !== undefined
-                                ? ` · Sisa ${(sum.sisaPax ?? sum.kuotaPax).toLocaleString('id-ID')}/${sum.kuotaPax.toLocaleString('id-ID')} pax`
+                                ? ` · Sisa ${(sum.sisaPax ?? sum.kuotaPax).toLocaleString('id-ID')}/${sum.kuotaPax.toLocaleString('id-ID')} ${optUnitLower}`
                                 : '';
                             return (
                               <option key={rek.id} value={rek.id}>
+                                {katTag}
                                 {rek.kodeRekening} — {rek.uraian} (TA {rek.tahunAnggaran} · Pagu{' '}
                                 {formatRupiah(rek.paguAnggaran)}
                                 {paxLabel} · {sum.jumlahPaket} keg · {sisaLabel})
@@ -1705,8 +1891,16 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                   </div>
                   {(sharedRekeningUsage.rincianItemUsage.length > 0 ||
                     sharedRekeningUsage.kuotaPaxRekening !== undefined ||
-                    selectedRekening.hargaPerPax !== undefined) && (
-                    <div className="pt-1 border-t border-slate-200/70 text-amber-950 tabular-nums space-y-1">
+                    selectedRekening.hargaPerPax !== undefined) &&
+                    (() => {
+                      const isRekSuvenir = getRekeningKategoriBelanja(selectedRekening) === 'souvenir';
+                      const rekUnitLower = isRekSuvenir ? 'unit' : 'pax';
+                      return (
+                    <div
+                      className={`pt-1 border-t border-slate-200/70 tabular-nums space-y-1 ${
+                        isRekSuvenir ? 'text-fuchsia-950' : 'text-amber-950'
+                      }`}
+                    >
                       {sharedRekeningUsage.rincianItemUsage.length > 0 ? (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                           {sharedRekeningUsage.rincianItemUsage.map((ru) => (
@@ -1715,6 +1909,8 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                               className={`px-2 py-1 rounded border text-[10px] ${
                                 ru.isOverQuota
                                   ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                  : isRekSuvenir
+                                  ? 'bg-fuchsia-50/60 border-fuchsia-200 text-slate-800'
                                   : 'bg-amber-50/60 border-amber-200 text-slate-800'
                               }`}
                             >
@@ -1741,30 +1937,36 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                           {sharedRekeningUsage.kuotaPaxRekening !== undefined && (
                             <>
                               <span>
-                                Kuota Pax (1x):{' '}
+                                {isRekSuvenir ? 'Kuota Unit (1x):' : 'Kuota Pax (1x):'}{' '}
                                 <strong className="font-semibold">
-                                  {sharedRekeningUsage.kuotaPaxRekening.toLocaleString('id-ID')} pax
+                                  {sharedRekeningUsage.kuotaPaxRekening.toLocaleString('id-ID')} {rekUnitLower}
                                 </strong>
                               </span>
                               <span>·</span>
                               <span>
-                                Pax kegiatan lain:{' '}
+                                {isRekSuvenir ? 'Unit kegiatan lain:' : 'Pax kegiatan lain:'}{' '}
                                 <strong className="font-semibold">
-                                  {sharedRekeningUsage.otherPaxTotal.toLocaleString('id-ID')} pax
+                                  {sharedRekeningUsage.otherPaxTotal.toLocaleString('id-ID')} {rekUnitLower}
                                 </strong>
                               </span>
                               <span>·</span>
                               <span
                                 className={`font-semibold ${
-                                  sharedRekeningUsage.isOverPax ? 'text-rose-700' : 'text-amber-900'
+                                  sharedRekeningUsage.isOverPax
+                                    ? 'text-rose-700'
+                                    : isRekSuvenir
+                                    ? 'text-fuchsia-900'
+                                    : 'text-amber-900'
                                 }`}
                               >
-                                Sisa Pax setelah kegiatan ini:{' '}
+                                {isRekSuvenir
+                                  ? 'Sisa Unit setelah kegiatan ini:'
+                                  : 'Sisa Pax setelah kegiatan ini:'}{' '}
                                 {sharedRekeningUsage.isOverPax ? '-' : ''}
                                 {Math.abs(sharedRekeningUsage.sisaPaxRekening ?? 0).toLocaleString(
                                   'id-ID'
                                 )}{' '}
-                                pax
+                                {rekUnitLower}
                               </span>
                             </>
                           )}
@@ -1774,7 +1976,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                               <span>
                                 SHS Master:{' '}
                                 <strong className="font-semibold">
-                                  {formatRupiah(selectedRekening.hargaPerPax)}/pax
+                                  {formatRupiah(selectedRekening.hargaPerPax)}/{rekUnitLower}
                                 </strong>
                               </span>
                             </>
@@ -1782,7 +1984,8 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         </div>
                       )}
                     </div>
-                  )}
+                      );
+                    })()}
                   {(sharedRekeningUsage.isOverBudget || sharedRekeningUsage.isOverPax) && (
                     <div className="flex items-center gap-1.5 text-rose-700 font-semibold pt-0.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -1793,7 +1996,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                           ? 'Perhatian: Akumulasi nilai kontrak melebihi pagu anggaran kode rekening ini.'
                           : sharedRekeningUsage.hasOverItemQuota
                           ? 'Perhatian: Akumulasi volume pemakaian pada salah satu komponen melebihi kuota tahunan kode rekening ini.'
-                          : 'Perhatian: Akumulasi jumlah pax seluruh kegiatan melebihi kuota pax tahunan pada kode rekening ini.'}
+                          : 'Perhatian: Akumulasi jumlah kuota seluruh kegiatan melebihi kuota tahunan pada kode rekening ini.'}
                       </span>
                     </div>
                   )}
@@ -1827,8 +2030,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                             setNewRekPagu(0);
                             setNewRekPaguText('0');
                             setNewRekHasManualPaguEdit(true);
-                            if (isRekeningMakananMinuman(src)) {
-                              setNewRekMaminOverride('manual_on');
+                            const srcKategori = getRekeningKategoriBelanja(src);
+                            if (srcKategori !== 'reguler') {
+                              setNewRekMaminOverride(srcKategori);
                               setNewRekJumlahPax(undefined);
                               setNewRekJumlahPaxText('');
                               setNewRekHargaPerPax(undefined);
@@ -1961,23 +2165,62 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                       />
                     </div>
 
-                    <div className="sm:col-span-12 p-2.5 rounded-lg border border-amber-200 bg-amber-50/40 space-y-2">
-                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer select-none">
-                        <input
-                          id="inline-rek-is-mamin"
-                          type="checkbox"
-                          checked={effectiveNewRekIsMamin}
-                          onChange={(e) =>
-                            setNewRekMaminOverride(e.target.checked ? 'manual_on' : 'manual_off')
-                          }
-                          className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
-                        />
-                        <span>Khusus Belanja Makanan &amp; Minuman / Suvenir (Rincian Item DPA &amp; Kuota Tahunan)</span>
-                      </label>
+                    <div className="sm:col-span-12 space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label
+                          className={`p-2 rounded-lg border flex items-center gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer select-none ${
+                            isNewRekMamin
+                              ? 'border-amber-300 bg-amber-50/70'
+                              : 'border-slate-200 bg-white hover:border-amber-200'
+                          }`}
+                        >
+                          <input
+                            id="inline-rek-is-mamin"
+                            type="checkbox"
+                            checked={isNewRekMamin}
+                            onChange={(e) =>
+                              setNewRekMaminOverride(e.target.checked ? 'mamin' : 'off')
+                            }
+                            className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                          />
+                          <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>Belanja Makanan &amp; Minuman (Mamin)</span>
+                        </label>
+
+                        <label
+                          className={`p-2 rounded-lg border flex items-center gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer select-none ${
+                            isNewRekSuvenir
+                              ? 'border-fuchsia-300 bg-fuchsia-50/70'
+                              : 'border-slate-200 bg-white hover:border-fuchsia-200'
+                          }`}
+                        >
+                          <input
+                            id="inline-rek-is-souvenir"
+                            type="checkbox"
+                            checked={isNewRekSuvenir}
+                            onChange={(e) =>
+                              setNewRekMaminOverride(e.target.checked ? 'souvenir' : 'off')
+                            }
+                            className="rounded border-fuchsia-400 text-fuchsia-600 focus:ring-fuchsia-500"
+                          />
+                          <Gift className="w-3.5 h-3.5 text-fuchsia-700 shrink-0" />
+                          <span>Belanja Souvenir/Cendera Mata</span>
+                        </label>
+                      </div>
+
                       {effectiveNewRekIsMamin && (
-                        <div className="space-y-2">
+                        <div
+                          className={`p-2.5 rounded-lg border space-y-2 ${
+                            isNewRekSuvenir
+                              ? 'border-fuchsia-200 bg-fuchsia-50/35'
+                              : 'border-amber-200 bg-amber-50/35'
+                          }`}
+                        >
                           <datalist id="inline-satuan-mamin-presets">
-                            {SATUAN_MAMIN_PRESETS.map((sat) => (
+                            {(isNewRekSuvenir
+                              ? SATUAN_SUVENIR_PRESETS
+                              : SATUAN_MAMIN_ONLY_PRESETS
+                            ).map((sat) => (
                               <option key={sat} value={sat} />
                             ))}
                           </datalist>
@@ -1985,15 +2228,23 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                             <div className="space-y-1.5">
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <span className="text-[10px] font-semibold text-slate-700">
-                                  Komponen Kuota DPA ({newRekMaminRincian.length} baris)
+                                  {isNewRekSuvenir
+                                    ? `Komponen Kuota DPA Souvenir/Cendera Mata (${newRekMaminRincian.length} baris)`
+                                    : `Komponen Kuota DPA Mamin (${newRekMaminRincian.length} baris)`}
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={handleLoadInlineDpaSample}
-                                    className="px-2 py-0.5 rounded border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 text-[10px] font-semibold"
+                                    className={`px-2 py-0.5 rounded border bg-white text-[10px] font-semibold ${
+                                      isNewRekSuvenir
+                                        ? 'border-fuchsia-300 hover:bg-fuchsia-50 text-fuchsia-900'
+                                        : 'border-amber-300 hover:bg-amber-50 text-amber-900'
+                                    }`}
                                   >
-                                    Muat Contoh DPA (3 Item)
+                                    {isNewRekSuvenir
+                                      ? 'Muat Contoh DPA Souvenir'
+                                      : 'Muat Contoh DPA (3 Item)'}
                                   </button>
                                   <button
                                     type="button"
@@ -2006,11 +2257,15 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                           uraian: '',
                                           spesifikasi: '',
                                           volume: 0,
-                                          satuan: 'Pax',
+                                          satuan: isNewRekSuvenir ? 'Buah' : 'Pax',
                                         },
                                       ])
                                     }
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-semibold"
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-white text-[10px] font-semibold ${
+                                      isNewRekSuvenir
+                                        ? 'bg-fuchsia-600 hover:bg-fuchsia-700'
+                                        : 'bg-amber-600 hover:bg-amber-700'
+                                    }`}
                                   >
                                     <Plus className="w-2.5 h-2.5" />
                                     <span>Tambah Baris</span>
@@ -2027,7 +2282,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                       <input
                                         type="text"
                                         maxLength={200}
-                                        aria-label={`Uraian inline mamin #${idx + 1}`}
+                                        aria-label={`Uraian inline ${
+                                          isNewRekSuvenir ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.uraian}
                                         onChange={(e) =>
                                           setNewRekMaminRincian((prev) =>
@@ -2036,13 +2293,19 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                             )
                                           )
                                         }
-                                        placeholder="Uraian (mis. Full Day Golongan F / Goodie Bag)"
+                                        placeholder={
+                                          isNewRekSuvenir
+                                            ? 'Uraian (mis. Goodie Bag / Tumbler)'
+                                            : 'Uraian (mis. Full Day Golongan F / Nasi Dus)'
+                                        }
                                         className="w-full px-2 py-1 rounded border border-slate-300 text-[11px] text-slate-900"
                                       />
                                       <input
                                         type="text"
                                         maxLength={300}
-                                        aria-label={`Spesifikasi inline mamin #${idx + 1}`}
+                                        aria-label={`Spesifikasi inline ${
+                                          isNewRekSuvenir ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.spesifikasi || ''}
                                         onChange={(e) =>
                                           setNewRekMaminRincian((prev) =>
@@ -2061,7 +2324,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                       <input
                                         type="text"
                                         inputMode="numeric"
-                                        aria-label={`Volume inline mamin #${idx + 1}`}
+                                        aria-label={`Volume inline ${
+                                          isNewRekSuvenir ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.volume > 0 ? row.volume.toLocaleString('id-ID') : ''}
                                         onChange={(e) => {
                                           const digits = e.target.value.replace(/[^\d]/g, '');
@@ -2083,7 +2348,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                         type="text"
                                         maxLength={40}
                                         list="inline-satuan-mamin-presets"
-                                        aria-label={`Satuan inline mamin #${idx + 1}`}
+                                        aria-label={`Satuan inline ${
+                                          isNewRekSuvenir ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.satuan}
                                         onChange={(e) =>
                                           setNewRekMaminRincian((prev) =>
@@ -2092,7 +2359,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                             )
                                           )
                                         }
-                                        placeholder="Orang / Dus / Buah"
+                                        placeholder={isNewRekSuvenir ? 'Buah / Unit' : 'Orang / Dus'}
                                         className="w-full px-2 py-1 rounded border border-slate-300 text-[11px] text-slate-900"
                                       />
                                     </div>
@@ -2103,7 +2370,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                       <input
                                         type="text"
                                         inputMode="numeric"
-                                        aria-label={`Harga satuan inline mamin #${idx + 1}`}
+                                        aria-label={`Harga satuan inline ${
+                                          isNewRekSuvenir ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={
                                           row.hargaSatuan !== undefined
                                             ? row.hargaSatuan.toLocaleString('id-ID')
@@ -2129,7 +2398,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                       <input
                                         type="text"
                                         inputMode="decimal"
-                                        aria-label={`PPN persen inline mamin #${idx + 1}`}
+                                        aria-label={`PPN persen inline ${
+                                          isNewRekSuvenir ? 'souvenir' : 'mamin'
+                                        } #${idx + 1}`}
                                         value={row.ppnPersen !== undefined ? String(row.ppnPersen) : ''}
                                         onChange={(e) => {
                                           const cleaned = e.target.value.replace(',', '.').replace(/[^\d.]/g, '');
@@ -2189,7 +2460,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                   htmlFor="inline-rek-jumlah-pax"
                                   className="block text-[11px] font-semibold text-slate-700 mb-1"
                                 >
-                                  Kuota Jumlah Pax (1 TA) *
+                                  {isNewRekSuvenir
+                                    ? 'Kuota Jumlah Unit (1 TA) *'
+                                    : 'Kuota Jumlah Pax (1 TA) *'}
                                 </label>
                                 <div className="relative">
                                   <input
@@ -2212,10 +2485,10 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                       setNewRekJumlahPaxText(parsed.toLocaleString('id-ID'));
                                     }}
                                     placeholder="0"
-                                    className="w-full pl-2.5 pr-10 py-1.5 rounded-lg border border-slate-300 bg-white tabular-nums text-slate-900"
+                                    className="w-full pl-2.5 pr-11 py-1.5 rounded-lg border border-slate-300 bg-white tabular-nums text-slate-900"
                                   />
                                   <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-500">
-                                    pax
+                                    {isNewRekSuvenir ? 'unit' : 'pax'}
                                   </span>
                                 </div>
                               </div>
@@ -2224,7 +2497,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                   htmlFor="inline-rek-harga-pax"
                                   className="block text-[11px] font-semibold text-slate-700 mb-1"
                                 >
-                                  Harga / Pax (SHS)
+                                  {isNewRekSuvenir ? 'Harga / Unit (SHS)' : 'Harga / Pax (SHS)'}
                                 </label>
                                 <div className="relative">
                                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-semibold text-[11px]">
@@ -2516,47 +2789,90 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
               </div>
             </div>
 
-            {/* Rincian Khusus Belanja Makanan & Minuman (Perpres 33/2020 & At Cost) */}
-            <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/40 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <label className="inline-flex items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    id="paket-is-makanan-minuman"
-                    type="checkbox"
-                    checked={effectiveIsMamin}
-                    onChange={(e) =>
-                      setMaminOverride(e.target.checked ? 'manual_on' : 'manual_off')
-                    }
-                    className="mt-0.5 w-4 h-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
-                  />
-                  <div>
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>Khusus Belanja Makanan &amp; Minuman / Suvenir (Rapat / Lapangan / Jamuan)</span>
+            {/* Pemisahan Khusus Belanja Mamin vs Souvenir/Cendera Mata (Perpres 33/2020 & At Cost) */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label
+                  className={`p-3.5 rounded-xl border flex items-start justify-between gap-2 cursor-pointer select-none transition-colors ${
+                    isPaketMamin
+                      ? 'border-amber-300 bg-amber-50/70'
+                      : 'border-slate-200 bg-white hover:border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      id="paket-is-makanan-minuman"
+                      type="checkbox"
+                      checked={isPaketMamin}
+                      onChange={(e) =>
+                        setMaminOverride(e.target.checked ? 'mamin' : 'off')
+                      }
+                      className="mt-0.5 w-4 h-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                    />
+                    <div>
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>Belanja Makanan &amp; Minuman (Mamin)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Rekening 5.1.02.01.01.0052–0058 (Mamin Rapat / Lapangan / Jamuan). Acuan SHS &amp; realisasi At Cost.
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      Aktif otomatis untuk rekening SIPD{' '}
-                      <span className="font-mono font-semibold text-slate-700">
-                        5.1.02.01.01.0052–0058 &amp; 5.1.02.01.01.0035
-                      </span>{' '}
-                      (Mamin &amp; Suvenir/Cendera Mata). Mengikuti batas tertinggi SHS (Perpres 33/2020) &amp; pertanggungjawaban riil <strong>At Cost</strong>.
-                    </p>
                   </div>
+                  {autoKategori === 'mamin' && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold shrink-0">
+                      Otomatis
+                    </span>
+                  )}
                 </label>
-                {autoDetectedMamin && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold self-start sm:self-center shrink-0">
-                    Terdeteksi Otomatis
-                  </span>
-                )}
+
+                <label
+                  className={`p-3.5 rounded-xl border flex items-start justify-between gap-2 cursor-pointer select-none transition-colors ${
+                    isPaketSuvenir
+                      ? 'border-fuchsia-300 bg-fuchsia-50/70'
+                      : 'border-slate-200 bg-white hover:border-fuchsia-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      id="paket-is-souvenir"
+                      type="checkbox"
+                      checked={isPaketSuvenir}
+                      onChange={(e) =>
+                        setMaminOverride(e.target.checked ? 'souvenir' : 'off')
+                      }
+                      className="mt-0.5 w-4 h-4 rounded border-fuchsia-400 text-fuchsia-600 focus:ring-fuchsia-500"
+                    />
+                    <div>
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <Gift className="w-3.5 h-3.5 text-fuchsia-700 shrink-0" />
+                        <span>Belanja Souvenir/Cendera Mata</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Rekening 5.1.02.01.01.0035 (Suvenir/Cendera Mata). Pagu &amp; kuota terpisah, rincian At Cost per unit/buah.
+                      </p>
+                    </div>
+                  </div>
+                  {autoKategori === 'souvenir' && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-fuchsia-100 border border-fuchsia-300 text-fuchsia-900 text-[10px] font-bold shrink-0">
+                      Otomatis
+                    </span>
+                  )}
+                </label>
               </div>
 
               {effectiveIsMamin && (
                 <div
                   data-testid="makanan-minuman-panel"
-                  className="p-3 rounded-xl border border-amber-200 bg-white space-y-3"
+                  className={`p-3 rounded-xl border bg-white space-y-3 ${
+                    isPaketSuvenir ? 'border-fuchsia-300' : 'border-amber-200'
+                  }`}
                 >
                   <datalist id="paket-satuan-mamin-presets">
-                    {SATUAN_MAMIN_PRESETS.map((sat) => (
+                    {(isPaketSuvenir
+                      ? SATUAN_SUVENIR_PRESETS
+                      : SATUAN_MAMIN_ONLY_PRESETS
+                    ).map((sat) => (
                       <option key={sat} value={sat} />
                     ))}
                   </datalist>
@@ -2565,8 +2881,17 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="font-bold text-slate-900 text-[11px]">
-                            Rincian Pemakaian Komponen Makanan &amp; Minuman Kegiatan Ini
+                          <div className="font-bold text-slate-900 text-[11px] flex items-center gap-1.5">
+                            {isPaketSuvenir ? (
+                              <Gift className="w-3.5 h-3.5 text-fuchsia-700 shrink-0" />
+                            ) : (
+                              <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            )}
+                            <span>
+                              {isPaketSuvenir
+                                ? 'Rincian Pemakaian Komponen Souvenir/Cendera Mata Kegiatan Ini'
+                                : 'Rincian Pemakaian Komponen Makanan & Minuman Kegiatan Ini'}
+                            </span>
                           </div>
                           <p className="text-[10px] text-slate-500">
                             Isi volume yang dipakai kegiatan ini (biarkan 0 jika komponen tersebut tidak digunakan pada kegiatan ini).
@@ -2579,14 +2904,20 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                               onClick={() => setMaminPemakaian([])}
                               className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[10px] font-semibold"
                             >
-                              Kembali ke Mode Pax Tunggal
+                              {isPaketSuvenir
+                                ? 'Kembali ke Mode Unit Tunggal'
+                                : 'Kembali ke Mode Pax Tunggal'}
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={handleAddPaketMaminRow}
                             disabled={maminPemakaian.length >= MAX_MAMIN_RINCIAN}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10px] font-semibold"
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md disabled:opacity-50 text-white text-[10px] font-semibold ${
+                              isPaketSuvenir
+                                ? 'bg-fuchsia-600 hover:bg-fuchsia-700'
+                                : 'bg-amber-600 hover:bg-amber-700'
+                            }`}
                           >
                             <Plus className="w-3 h-3" />
                             <span>Tambah Item Tambahan</span>
@@ -2605,10 +2936,12 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                 </th>
                                 <th className="py-1.5 px-2 w-24 text-right">Volume Dipakai</th>
                                 <th className="py-1.5 px-2 w-20">Satuan</th>
-                                <th className="py-1.5 px-2 w-32 text-right">
+                                <th className="py-1.5 px-2 min-w-[140px] text-right">
                                   Harga Satuan (SHS)
                                 </th>
-                                <th className="py-1.5 px-2 w-20 text-right">PPN (%)</th>
+                                <th className="py-1.5 px-2 w-20 text-right whitespace-nowrap">
+                                  PPN (%)
+                                </th>
                                 <th className="py-1.5 px-2 w-36 text-right">
                                   Realisasi / Satuan (At Cost)
                                 </th>
@@ -2642,6 +2975,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                   row.hargaRealisasi !== undefined &&
                                   row.hargaSatuan > 0 &&
                                   row.hargaRealisasi > rowShsUnitMax;
+                                const ringFocusClass = isPaketSuvenir
+                                  ? 'focus:ring-fuchsia-500'
+                                  : 'focus:ring-amber-500';
 
                                 return (
                                   <tr
@@ -2685,20 +3021,28 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                           <input
                                             type="text"
                                             maxLength={200}
-                                            aria-label={`Uraian pemakaian mamin #${idx + 1}`}
+                                            aria-label={`Uraian pemakaian ${
+                                              isPaketSuvenir ? 'souvenir' : 'mamin'
+                                            } #${idx + 1}`}
                                             value={row.uraian}
                                             onChange={(e) =>
                                               handleUpdatePaketMaminRow(row.id, {
                                                 uraian: e.target.value,
                                               })
                                             }
-                                            placeholder="Uraian komponen..."
+                                            placeholder={
+                                              isPaketSuvenir
+                                                ? 'Uraian item souvenir...'
+                                                : 'Uraian komponen...'
+                                            }
                                             className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-slate-900 font-medium"
                                           />
                                           <input
                                             type="text"
                                             maxLength={300}
-                                            aria-label={`Spesifikasi pemakaian mamin #${idx + 1}`}
+                                            aria-label={`Spesifikasi pemakaian ${
+                                              isPaketSuvenir ? 'souvenir' : 'mamin'
+                                            } #${idx + 1}`}
                                             value={row.spesifikasi || ''}
                                             onChange={(e) =>
                                               handleUpdatePaketMaminRow(row.id, {
@@ -2728,7 +3072,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                         className={`w-full px-2 py-1 rounded border text-right font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
                                           masterUsage?.isOverQuota
                                             ? 'border-rose-400 bg-rose-50 focus:ring-rose-500'
-                                            : 'border-slate-300 bg-white focus:ring-amber-500'
+                                            : `border-slate-300 bg-white ${ringFocusClass}`
                                         }`}
                                       />
                                     </td>
@@ -2742,14 +3086,16 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                           type="text"
                                           maxLength={40}
                                           list="paket-satuan-mamin-presets"
-                                          aria-label={`Satuan pemakaian mamin #${idx + 1}`}
+                                          aria-label={`Satuan pemakaian ${
+                                            isPaketSuvenir ? 'souvenir' : 'mamin'
+                                          } #${idx + 1}`}
                                           value={row.satuan}
                                           onChange={(e) =>
                                             handleUpdatePaketMaminRow(row.id, {
                                               satuan: e.target.value,
                                             })
                                           }
-                                          placeholder="Pax"
+                                          placeholder={isPaketSuvenir ? 'Buah / Unit' : 'Pax'}
                                           className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-slate-900"
                                         />
                                       )}
@@ -2782,11 +3128,11 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                             });
                                           }}
                                           placeholder="0"
-                                          className="w-full pl-6 pr-2 py-1 rounded border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                          className={`w-full pl-6 pr-2 py-1 rounded border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${ringFocusClass}`}
                                         />
                                       </div>
                                       {rowEstimasi !== undefined && (
-                                        <div className="text-[10px] text-right text-slate-500 tabular-nums">
+                                        <div className="text-[10px] text-right text-slate-500 tabular-nums whitespace-nowrap">
                                           Est: {formatRupiah(rowEstimasi)}
                                           {row.ppnPersen ? ` (+PPN ${row.ppnPersen}%)` : ''}
                                         </div>
@@ -2795,21 +3141,23 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                     <td className="py-2 px-2">
                                       <div className="relative">
                                         <input
-                                          type="number"
-                                          min={0}
-                                          max={MAX_PPN_PERSEN}
-                                          step="any"
+                                          type="text"
+                                          inputMode="decimal"
                                           aria-label={`PPN persen ${row.uraian || `#${idx + 1}`}`}
-                                          value={row.ppnPersen !== undefined ? row.ppnPersen : ''}
+                                          value={
+                                            row.ppnPersen !== undefined ? String(row.ppnPersen) : ''
+                                          }
                                           onChange={(e) => {
-                                            const raw = e.target.value.trim();
-                                            if (raw === '') {
+                                            const cleaned = e.target.value
+                                              .replace(',', '.')
+                                              .replace(/[^\d.]/g, '');
+                                            if (cleaned === '') {
                                               handleUpdatePaketMaminRow(row.id, {
                                                 ppnPersen: undefined,
                                               });
                                               return;
                                             }
-                                            const num = Number(raw);
+                                            const num = Number(cleaned);
                                             if (!Number.isFinite(num)) return;
                                             const clamped = Math.max(
                                               0,
@@ -2820,7 +3168,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                             });
                                           }}
                                           placeholder="0"
-                                          className="w-full pl-2 pr-5 py-1 rounded border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                          className={`w-full pl-2 pr-5 py-1 rounded border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${ringFocusClass}`}
                                         />
                                         <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-semibold pointer-events-none">
                                           %
@@ -2879,7 +3227,9 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => handleDeletePaketMaminRow(row.id)}
-                                          aria-label={`Hapus item mamin #${idx + 1}`}
+                                          aria-label={`Hapus item ${
+                                            isPaketSuvenir ? 'souvenir' : 'mamin'
+                                          } #${idx + 1}`}
                                           className="p-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50"
                                         >
                                           <Trash2 className="w-3 h-3" />
@@ -2900,15 +3250,25 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-slate-700">
-                          Input Volume &amp; Realisasi Makanan &amp; Minuman
+                          {isPaketSuvenir
+                            ? 'Input Volume & Realisasi Souvenir/Cendera Mata'
+                            : 'Input Volume & Realisasi Makanan & Minuman'}
                         </span>
                         <button
                           type="button"
                           onClick={handleEnableMultiRowMaminForPaket}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-semibold"
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold ${
+                            isPaketSuvenir
+                              ? 'border-fuchsia-300 bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-900'
+                              : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                          }`}
                         >
                           <Plus className="w-3 h-3" />
-                          <span>Rincian Multi-Item (Orang / Dus)</span>
+                          <span>
+                            {isPaketSuvenir
+                              ? 'Rincian Multi-Item (Buah / Unit)'
+                              : 'Rincian Multi-Item (Orang / Dus)'}
+                          </span>
                         </button>
                       </div>
 
@@ -2918,7 +3278,8 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                             htmlFor="paket-jumlah-pax"
                             className="block font-semibold text-slate-700 mb-1"
                           >
-                            Jumlah Pax <span className="text-rose-600">*</span>
+                            {isPaketSuvenir ? 'Jumlah Unit' : 'Jumlah Pax'}{' '}
+                            <span className="text-rose-600">*</span>
                           </label>
                           <div className="relative">
                             <input
@@ -2928,10 +3289,14 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                               value={jumlahPaxText}
                               onChange={(e) => handleJumlahPaxChange(e.target.value)}
                               placeholder="0"
-                              className="w-full pl-3 pr-12 py-2 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-slate-900"
+                              className={`w-full pl-3 pr-12 py-2 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 text-slate-900 ${
+                                isPaketSuvenir
+                                  ? 'focus:ring-fuchsia-500 focus:border-fuchsia-500'
+                                  : 'focus:ring-amber-500 focus:border-amber-500'
+                              }`}
                             />
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 pointer-events-none">
-                              pax
+                              {isPaketSuvenir ? 'unit' : 'pax'}
                             </span>
                           </div>
                           <p className="text-[10px] text-slate-500 mt-1 tabular-nums">
@@ -2939,7 +3304,11 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                               ? `Sisa kuota sebelum kegiatan ini: ${(
                                   sharedRekeningUsage.sisaPaxSebelumIni ??
                                   sharedRekeningUsage.kuotaPaxRekening
-                                ).toLocaleString('id-ID')} dari ${sharedRekeningUsage.kuotaPaxRekening.toLocaleString('id-ID')} pax`
+                                ).toLocaleString('id-ID')} dari ${sharedRekeningUsage.kuotaPaxRekening.toLocaleString('id-ID')} ${
+                                  isPaketSuvenir ? 'unit' : 'pax'
+                                }`
+                              : isPaketSuvenir
+                              ? 'Volume item Souvenir/Cendera Mata sesuai tanda terima kegiatan'
                               : 'Volume peserta / porsi sesuai undangan & daftar hadir'}
                           </p>
                         </div>
@@ -2949,7 +3318,8 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                             htmlFor="paket-harga-per-pax"
                             className="block font-semibold text-slate-700 mb-1"
                           >
-                            Harga / Pax (SHS) <span className="text-rose-600">*</span>
+                            {isPaketSuvenir ? 'Harga / Unit (SHS)' : 'Harga / Pax (SHS)'}{' '}
+                            <span className="text-rose-600">*</span>
                           </label>
                           <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-semibold">
@@ -2962,7 +3332,11 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                               value={hargaPerPaxText}
                               onChange={(e) => handleHargaPerPaxChange(e.target.value)}
                               placeholder="0"
-                              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-slate-900"
+                              className={`w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 text-slate-900 ${
+                                isPaketSuvenir
+                                  ? 'focus:ring-fuchsia-500 focus:border-fuchsia-500'
+                                  : 'focus:ring-amber-500 focus:border-amber-500'
+                              }`}
                             />
                           </div>
                           <p className="text-[10px] text-slate-500 mt-1 tabular-nums">
@@ -2971,7 +3345,8 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                 <span>
                                   Acuan SHS Rekening:{' '}
                                   <strong className="font-semibold">
-                                    {formatRupiah(selectedRekening.hargaPerPax)}/pax
+                                    {formatRupiah(selectedRekening.hargaPerPax)}/
+                                    {isPaketSuvenir ? 'unit' : 'pax'}
                                   </strong>
                                 </span>
                                 {hargaPerPax !== selectedRekening.hargaPerPax && (
@@ -2983,14 +3358,20 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                         selectedRekening.hargaPerPax!.toLocaleString('id-ID')
                                       );
                                     }}
-                                    className="text-amber-800 hover:text-amber-950 font-semibold underline"
+                                    className={`font-semibold underline ${
+                                      isPaketSuvenir
+                                        ? 'text-fuchsia-800 hover:text-fuchsia-950'
+                                        : 'text-amber-800 hover:text-amber-950'
+                                    }`}
                                   >
                                     Pakai SHS Rekening
                                   </button>
                                 )}
                               </span>
                             ) : hargaPerPax !== undefined ? (
-                              `Batas tertinggi SHS: ${formatRupiah(hargaPerPax)}/pax`
+                              `Batas tertinggi SHS: ${formatRupiah(hargaPerPax)}/${
+                                isPaketSuvenir ? 'unit' : 'pax'
+                              }`
                             ) : (
                               'Batas tertinggi Perpres 33/2020'
                             )}
@@ -3071,7 +3452,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                         <>
                           <span aria-hidden="true">·</span>
                           <span>
-                            Realisasi / Pax:{' '}
+                            {isPaketSuvenir ? 'Realisasi / Unit:' : 'Realisasi / Pax:'}{' '}
                             <strong
                               className={
                                 maminSummary.melebihiHargaPerPax
@@ -3079,7 +3460,8 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                   : 'text-emerald-700'
                               }
                             >
-                              {formatRupiah(maminSummary.realisasiPerPax)}/pax
+                              {formatRupiah(maminSummary.realisasiPerPax)}/
+                              {isPaketSuvenir ? 'unit' : 'pax'}
                             </strong>
                           </span>
                         </>
@@ -3140,23 +3522,27 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                       <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
                       <span>
                         {sharedRekeningUsage?.hasOverItemQuota
-                          ? 'Akumulasi volume pemakaian pada salah satu komponen makanan & minuman melebihi kuota tahunan pada Kode Rekening ini.'
+                          ? `Akumulasi volume pemakaian pada salah satu komponen ${
+                              isPaketSuvenir ? 'Souvenir/Cendera Mata' : 'makanan & minuman'
+                            } melebihi kuota tahunan pada Kode Rekening ini.`
                           : sharedRekeningUsage?.isOverPax
-                          ? `Akumulasi jumlah pax seluruh kegiatan (${sharedRekeningUsage.totalPaxUsed.toLocaleString('id-ID')} pax) melebihi kuota tahunan Kode Rekening (${sharedRekeningUsage.kuotaPaxRekening?.toLocaleString('id-ID')} pax).`
+                          ? `Akumulasi jumlah ${isPaketSuvenir ? 'unit' : 'pax'} seluruh kegiatan (${sharedRekeningUsage.totalPaxUsed.toLocaleString('id-ID')} ${isPaketSuvenir ? 'unit' : 'pax'}) melebihi kuota tahunan Kode Rekening (${sharedRekeningUsage.kuotaPaxRekening?.toLocaleString('id-ID')} ${isPaketSuvenir ? 'unit' : 'pax'}).`
                           : !showMultiRowMaminTable &&
                             selectedRekening?.hargaPerPax !== undefined &&
                             hargaPerPax !== undefined &&
                             hargaPerPax > selectedRekening.hargaPerPax
-                          ? `Harga / Pax kegiatan (${formatRupiah(hargaPerPax)}) melebihi batas SHS Master Rekening (${formatRupiah(selectedRekening.hargaPerPax)}/pax).`
+                          ? `Harga / ${isPaketSuvenir ? 'Unit' : 'Pax'} kegiatan (${formatRupiah(hargaPerPax)}) melebihi batas SHS Master Rekening (${formatRupiah(selectedRekening.hargaPerPax)}/${isPaketSuvenir ? 'unit' : 'pax'}).`
                           : maminSummary.hasExceedingItemShs || maminSummary.melebihiEstimasi
                           ? 'Harga Realisasi melampaui batas tertinggi SHS (Volume × Harga Satuan). Pastikan sesuai Perkada SHS/SBU (Perpres 33/2020).'
-                          : 'Total konsumsi melebihi sisa/pagu anggaran Kode Rekening terpilih.'}
+                          : `Total belanja ${
+                              isPaketSuvenir ? 'Souvenir/Cendera Mata' : 'konsumsi'
+                            } melebihi sisa/pagu anggaran Kode Rekening terpilih.`}
                       </span>
                     </div>
                   )}
 
                   <p className="text-[10px] text-slate-500">
-                    Kelengkapan SPJ wajib: Nota/Kuitansi penyedia, Undangan, Daftar Hadir sesuai volume riil, Notulen/Laporan, dan Dokumentasi foto kegiatan.
+                    Kelengkapan SPJ wajib: Nota/Kuitansi penyedia, Undangan/Tanda Terima, Daftar Hadir sesuai volume riil, Notulen/Laporan, dan Dokumentasi foto kegiatan.
                   </p>
                 </div>
               )}

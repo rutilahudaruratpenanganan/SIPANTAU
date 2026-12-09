@@ -9,6 +9,8 @@ import {
   TEMPLATE_TAHAPAN_PEKERJAAN,
   MAX_MAMIN_RINCIAN,
   SATUAN_MAMIN_PRESETS,
+  SATUAN_MAMIN_ONLY_PRESETS,
+  SATUAN_SUVENIR_PRESETS,
   addCalendarDaysIso,
   buildDefaultTerminPencairan,
   buildPekerjaanCsvContent,
@@ -30,12 +32,16 @@ import {
   getAvailablePicNames,
   getAvailableSubKegiatanOptions,
   getAvailableTahunAnggaran,
+  getKodeRekeningKategoriAuto,
   getPaketDurasiHariKerja,
+  getPaketKategoriBelanja,
   getPaketTahunAnggaran,
+  getRekeningKategoriBelanja,
   groupRekeningSummariesBySubKegiatan,
   isKodeRekeningMakananMinuman,
   isPaketMakananMinuman,
   isRekeningMakananMinuman,
+  isSuvenirRekeningOrText,
   isTextMakananMinuman,
   normalizeKodeRekening,
   normalizeMaminPemakaian,
@@ -2611,6 +2617,13 @@ test('Suvenir/Cendera Mata (5.1.02.01.001.00035) mengikuti aturan Belanja Makana
     true
   );
   assert.equal(
+    isKodeRekeningMakananMinuman('1.04.02.2.05.0001 5.1.02.01.001.00035', 'Belanja Barang'),
+    true
+  );
+  assert.equal(isSuvenirRekeningOrText('1.04.02.2.05.0001 5.1.02.01.001.00035', 'Belanja Barang'), true);
+  assert.equal(isSuvenirRekeningOrText('5.1.02.01.001.00052', 'Belanja Makanan dan Minuman Rapat'), false);
+  assert.equal(isSuvenirRekeningOrText('', 'Pengadaan Cendera Mata Seminar'), true);
+  assert.equal(
     isTextMakananMinuman('Pengadaan Goodie Bag', 'Suvenir berlogo', 'Cendera Mata Peserta'),
     true
   );
@@ -2670,7 +2683,7 @@ test('Suvenir/Cendera Mata (5.1.02.01.001.00035) mengikuti aturan Belanja Makana
       },
       []
     ),
-    'Baris Mamin #1 (Goodie Bag): PPN (%) harus bernilai antara 0% hingga 100%.'
+    'Baris Souvenir/Cendera Mata #1 (Goodie Bag): PPN (%) harus bernilai antara 0% hingga 100%.'
   );
 
   const rekSuvenir: RekeningAnggaran = {
@@ -2789,6 +2802,180 @@ test('Suvenir/Cendera Mata (5.1.02.01.001.00035) mengikuti aturan Belanja Makana
   assert.equal(rolloverCopy.candidates[0].paguAnggaran, 39849000);
   assert.equal(rolloverCopy.candidates[0].maminRincian?.[0].ppnPersen, 11);
 });
+
+test('Pemisahan penuh Mamin vs Souvenir/Cendera Mata: deteksi kode rekening, pagu terpisah, filter pencarian, dan label CSV', () => {
+  assert.equal(getKodeRekeningKategoriAuto('1.04.02.2.05.0001 5.1.02.01.001.00052'), 'mamin');
+  assert.equal(getKodeRekeningKategoriAuto('1.04.02.2.05.0001 5.1.02.01.001.00035'), 'souvenir');
+  assert.equal(getKodeRekeningKategoriAuto('1.04.02.2.05.0001 5.1.02.02.001.00001'), 'reguler');
+  assert.equal(SATUAN_MAMIN_ONLY_PRESETS.includes('Dus'), true);
+  assert.equal(SATUAN_MAMIN_ONLY_PRESETS.includes('Buah'), false);
+  assert.equal(SATUAN_SUVENIR_PRESETS.includes('Buah'), true);
+  assert.equal(SATUAN_SUVENIR_PRESETS.includes('Dus'), false);
+
+  const rekMamin: RekeningAnggaran = {
+    id: 'rek-sep-mamin',
+    kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00052',
+    uraian: 'Belanja Makanan dan Minuman Rapat',
+    subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan',
+    tahunAnggaran: 2026,
+    paguAnggaran: 100_230_000,
+    isMakananMinuman: true,
+    kategoriBelanja: 'mamin',
+    maminRincian: [
+      { id: 'rm-1', uraian: 'Nasi Dus', volume: 300, satuan: 'Dus', hargaSatuan: 45_000 },
+    ],
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  };
+
+  const rekSouvenir: RekeningAnggaran = {
+    id: 'rek-sep-souvenir',
+    kodeRekening: '1.04.02.2.05.0001 5.1.02.01.001.00035',
+    uraian: 'Belanja Alat/Bahan untuk Kegiatan Kantor- Souvenir/Cendera Mata',
+    subKegiatan: 'Fasilitasi Pengelolaan Kelembagaan',
+    tahunAnggaran: 2026,
+    paguAnggaran: 39_849_000,
+    isMakananMinuman: true,
+    kategoriBelanja: 'souvenir',
+    maminRincian: [
+      {
+        id: 'rs-1',
+        uraian: 'Goodie Bag',
+        volume: 359,
+        satuan: 'Buah',
+        hargaSatuan: 100_000,
+        ppnPersen: 11,
+      },
+    ],
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  };
+
+  assert.equal(getRekeningKategoriBelanja(rekMamin), 'mamin');
+  assert.equal(getRekeningKategoriBelanja(rekSouvenir), 'souvenir');
+
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const pktMamin: PaketPekerjaan = {
+    id: 'pkt-sep-mamin',
+    rekeningId: rekMamin.id,
+    kodeRekening: rekMamin.kodeRekening,
+    namaRekening: rekMamin.uraian,
+    namaKegiatan: 'Rapat Pengendalian',
+    subKegiatan: rekMamin.subKegiatan!,
+    pekerjaan: 'Konsumsi Rapat Triwulan',
+    jenisPelaksanaan: 'Badan Usaha',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: rekMamin.paguAnggaran,
+    nilaiKontrak: 13_500_000,
+    isMakananMinuman: true,
+    kategoriBelanja: 'mamin',
+    maminPemakaian: [
+      {
+        id: 'pm-m1',
+        rekeningRincianId: 'rm-1',
+        uraian: 'Nasi Dus',
+        volume: 300,
+        satuan: 'Dus',
+        hargaSatuan: 45_000,
+        hargaRealisasi: 45_000,
+      },
+    ],
+    tanggalMulai: '2026-02-01',
+    tenggatWaktu: '2026-02-10',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-02-01',
+    updatedAt: '2026-02-01',
+  };
+
+  const pktSouvenir: PaketPekerjaan = {
+    id: 'pkt-sep-souvenir',
+    rekeningId: rekSouvenir.id,
+    kodeRekening: rekSouvenir.kodeRekening,
+    namaRekening: rekSouvenir.uraian,
+    namaKegiatan: 'FGD Rumah Susun',
+    subKegiatan: rekSouvenir.subKegiatan!,
+    pekerjaan: 'Pengadaan Cendera Mata FGD',
+    jenisPelaksanaan: 'Badan Usaha',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: rekSouvenir.paguAnggaran,
+    nilaiKontrak: 22_200_000,
+    isMakananMinuman: true,
+    kategoriBelanja: 'souvenir',
+    maminPemakaian: [
+      {
+        id: 'pm-s1',
+        rekeningRincianId: 'rs-1',
+        uraian: 'Goodie Bag',
+        volume: 200,
+        satuan: 'Buah',
+        hargaSatuan: 100_000,
+        ppnPersen: 11,
+        hargaRealisasi: 111_000,
+      },
+    ],
+    tanggalMulai: '2026-03-01',
+    tenggatWaktu: '2026-03-10',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-03-01',
+    updatedAt: '2026-03-01',
+  };
+
+  assert.equal(getPaketKategoriBelanja(pktMamin), 'mamin');
+  assert.equal(getPaketKategoriBelanja(pktSouvenir), 'souvenir');
+
+  // Rekening summary keeps Mamin & Souvenir quotas and pagu strictly separate
+  const summaries = summarizeRekeningAnggaran(
+    [rekMamin, rekSouvenir],
+    [pktMamin, pktSouvenir],
+    '2026-04-01'
+  );
+  const sMamin = summaries.find((s) => s.rekening.id === rekMamin.id)!;
+  const sSouvenir = summaries.find((s) => s.rekening.id === rekSouvenir.id)!;
+  assert.equal(sMamin.kategoriBelanja, 'mamin');
+  assert.equal(sMamin.rekening.paguAnggaran, 100_230_000);
+  assert.equal(sSouvenir.kategoriBelanja, 'souvenir');
+  assert.equal(sSouvenir.rekening.paguAnggaran, 39_849_000);
+  assert.equal(sSouvenir.kuotaPax, 359);
+  assert.equal(sSouvenir.totalPaxTerpakai, 200);
+  assert.equal(sSouvenir.sisaPax, 159);
+
+  // Filter isolation: 'mamin' does not match Souvenir, 'souvenir' does not match Mamin
+  const filteredMaminOnly = filterPaketPekerjaan(
+    [pktMamin, pktSouvenir],
+    { searchQuery: 'mamin' },
+    '2026-04-01',
+    [rekMamin, rekSouvenir]
+  );
+  assert.deepEqual(
+    filteredMaminOnly.map((p) => p.id),
+    [pktMamin.id]
+  );
+
+  const filteredSouvenirOnly = filterPaketPekerjaan(
+    [pktMamin, pktSouvenir],
+    { searchQuery: 'souvenir' },
+    '2026-04-01',
+    [rekMamin, rekSouvenir]
+  );
+  assert.deepEqual(
+    filteredSouvenirOnly.map((p) => p.id),
+    [pktSouvenir.id]
+  );
+
+  // CSV uses 'Souvenir/Cendera Mata' instead of 'Mamin'
+  const csv = buildPekerjaanCsvContent([pktSouvenir], '2026-04-01', [rekMamin, rekSouvenir]);
+  assert.equal(csv.includes('Souvenir/Cendera Mata'), true);
+  assert.equal(csv.includes('"Mamin"'), false);
+});
+
 
 
 

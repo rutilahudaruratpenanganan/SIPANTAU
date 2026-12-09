@@ -389,7 +389,7 @@ test('NotifikasiDisposisi enforces recipientId, workspace binding, bounds, allow
 
 const REKENING_ALLOWED_KEYS = new Set([
   'ownerId', 'kodeRekening', 'uraian', 'subKegiatan', 'tahunAnggaran', 'paguAnggaran',
-  'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'maminRincian',
+  'isMakananMinuman', 'kategoriBelanja', 'jumlahPax', 'hargaPerPax', 'maminRincian',
   'catatan', 'dibuatOlehId', 'dibuatOlehNama', 'createdAt', 'updatedAt',
 ]);
 
@@ -430,6 +430,13 @@ function evaluateRekeningCreate(
   if (
     payload.isMakananMinuman !== undefined &&
     typeof payload.isMakananMinuman !== 'boolean'
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    payload.kategoriBelanja !== undefined &&
+    payload.kategoriBelanja !== 'mamin' &&
+    payload.kategoriBelanja !== 'souvenir'
   ) {
     return 'PERMISSION_DENIED';
   }
@@ -539,6 +546,9 @@ test('RekeningAnggaran enforces workspace binding, bounds, allowed keys, Mamin q
     'PERMISSION_DENIED'
   );
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, isMakananMinuman: 'ya' }, true), 'PERMISSION_DENIED');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, isMakananMinuman: true, kategoriBelanja: 'mamin' }, true), 'ALLOW');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, isMakananMinuman: true, kategoriBelanja: 'souvenir' }, true), 'ALLOW');
+  assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, kategoriBelanja: 'lainnya' }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, jumlahPax: 0 }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, jumlahPax: 1000001 }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateRekeningCreate('rek-1', { ...validRek, hargaPerPax: -1 }, true), 'PERMISSION_DENIED');
@@ -557,7 +567,7 @@ const PAKET_ALLOWED_KEYS = new Set([
   'ownerId', 'rekeningId', 'kodeRekening', 'namaRekening',
   'namaKegiatan', 'subKegiatan', 'pekerjaan', 'jenisPelaksanaan', 'skemaKontrak',
   'tahunAnggaran', 'nilaiAnggaran', 'hps', 'nilaiKontrak',
-  'isMakananMinuman', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
+  'isMakananMinuman', 'kategoriBelanja', 'jumlahPax', 'hargaPerPax', 'hargaRealisasi', 'maminPemakaian',
   'tanggalMulai', 'durasiHariKerja', 'tenggatWaktu', 'tanggalSelesai',
   'skemaPembayaran', 'terminPencairan', 'statusPencairan', 'tanggalPencairan', 'mekanismePencairan',
   'kodeRup', 'nomorKontrak', 'penyedia', 'picNama', 'catatan', 'tahapan',
@@ -664,6 +674,13 @@ function evaluatePaketCreate(
   if (
     payload.isMakananMinuman !== undefined &&
     typeof payload.isMakananMinuman !== 'boolean'
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    payload.kategoriBelanja !== undefined &&
+    payload.kategoriBelanja !== 'mamin' &&
+    payload.kategoriBelanja !== 'souvenir'
   ) {
     return 'PERMISSION_DENIED';
   }
@@ -946,6 +963,14 @@ test('PaketPekerjaan enforces workspace binding, allowlists (jenis, skema, pemba
   );
   assert.equal(
     evaluatePaketCreate('paket-1', { ...validPaket, isMakananMinuman: 'ya' }, true),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluatePaketCreate('paket-1', { ...validPaket, isMakananMinuman: true, kategoriBelanja: 'souvenir' }, true),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluatePaketCreate('paket-1', { ...validPaket, isMakananMinuman: true, kategoriBelanja: 'atk' }, true),
     'PERMISSION_DENIED'
   );
 

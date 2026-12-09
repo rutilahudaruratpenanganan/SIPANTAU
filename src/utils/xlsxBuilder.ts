@@ -37,6 +37,7 @@ export type XlsxStyleKey =
   | 'tdEmerald'
   | 'tdRose'
   | 'tdAmber'
+  | 'tdFuchsia'
   | 'tdBlue'
   | 'totalLeft'
   | 'totalRight'
@@ -141,6 +142,7 @@ const STYLE_INDEX: Record<XlsxStyleKey, number> = {
   kartuSpecValue: 42,
   kartuSpecValueBold: 43,
   kartuSpecMoney: 44,
+  tdFuchsia: 45,
 };
 
 const FONT_SIZE_BY_STYLE: Partial<Record<XlsxStyleKey, number>> = {
@@ -296,7 +298,7 @@ function buildStylesXml(): string {
     <font><b/><sz val="9"/><color rgb="FFBE123C"/><name val="Calibri"/><family val="2"/></font>
     <font><b/><u/><sz val="9.5"/><color rgb="FF0F172A"/><name val="Calibri"/><family val="2"/></font>
   </fonts>
-  <fills count="7">
+  <fills count="8">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill>
@@ -304,6 +306,7 @@ function buildStylesXml(): string {
     <fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFFFFBEB"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFDF4FF"/><bgColor indexed="64"/></patternFill></fill>
   </fills>
   <borders count="3">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -323,7 +326,7 @@ function buildStylesXml(): string {
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="45">
+  <cellXfs count="46">
     <!-- 0: plain -->
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <!-- 1: kopSmall -->
@@ -414,6 +417,8 @@ function buildStylesXml(): string {
     <xf numFmtId="0" fontId="9" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
     <!-- 44: kartuSpecMoney -->
     <xf numFmtId="164" fontId="9" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+    <!-- 45: tdFuchsia -->
+    <xf numFmtId="0" fontId="9" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
