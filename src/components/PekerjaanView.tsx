@@ -907,7 +907,9 @@ export const PekerjaanView: React.FC<PekerjaanViewProps> = ({
                                       <span className="truncate font-medium text-slate-800">
                                         {u.item.uraian}
                                         {typeof u.item.hargaSatuan === 'number'
-                                          ? ` (@ ${formatRupiah(u.item.hargaSatuan)})`
+                                          ? ` (@ ${formatRupiah(u.item.hargaSatuan)}${
+                                              u.item.ppnPersen ? ` + PPN ${u.item.ppnPersen}%` : ''
+                                            })`
                                           : ''}
                                       </span>
                                       <span

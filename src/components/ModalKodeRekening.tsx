@@ -24,11 +24,13 @@ import {
   MAX_HARGA_PER_PAX,
   MAX_JUMLAH_PAX,
   MAX_MAMIN_RINCIAN,
+  MAX_PPN_PERSEN,
   MAX_TAHUN_ANGGARAN,
   MIN_TAHUN_ANGGARAN,
   RolloverRekeningCandidate,
   SATUAN_MAMIN_PRESETS,
   buildRolloverRekeningPreview,
+  computeItemSubtotalWithPpn,
   computeRekeningMaminTotals,
   createMaminRincianId,
   extractSubKegiatanPrefix,
@@ -652,6 +654,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
             volume: Math.max(0, Math.round(row.volume || 0)),
             satuan: row.satuan.trim(),
             ...(row.hargaSatuan !== undefined ? { hargaSatuan: row.hargaSatuan } : {}),
+            ...(row.ppnPersen !== undefined ? { ppnPersen: row.ppnPersen } : {}),
           }))
         : undefined;
 
@@ -935,10 +938,10 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                   <div>
                     <div className="font-bold text-slate-900 flex items-center gap-1.5">
                       <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>Khusus Belanja Makanan &amp; Minuman (Rincian Item DPA &amp; Kuota Tahunan)</span>
+                      <span>Khusus Belanja Makanan &amp; Minuman / Suvenir (Rincian Item DPA &amp; Kuota Tahunan)</span>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      Seluruh kegiatan Makanan &amp; Minuman pada TA ini memakai Kode Rekening, Pagu Anggaran, dan Kuota Komponen DPA (Orang / Dus / Pax) yang sama.
+                      Aktif otomatis untuk rekening Mamin (5.1.02.01.01.0052–0058) &amp; Suvenir/Cendera Mata (5.1.02.01.01.0035). Seluruh kegiatan pada TA ini memakai Kode Rekening, Pagu Anggaran, dan Kuota Komponen DPA (Orang / Dus / Pax / Buah) yang sama.
                     </p>
                   </div>
                 </label>
@@ -1006,7 +1009,8 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                 <th className="py-1.5 px-2 w-24">
                                   Satuan <span className="text-rose-600">*</span>
                                 </th>
-                                <th className="py-1.5 px-2 w-36 text-right">Harga Satuan (Opsional)</th>
+                                <th className="py-1.5 px-2 min-w-[168px] text-right">Harga Satuan (Opsional)</th>
+                                <th className="py-1.5 px-2 w-20 text-right whitespace-nowrap">PPN (%)</th>
                                 <th className="py-1.5 px-2 w-9 text-center">Hapus</th>
                               </tr>
                             </thead>
@@ -1014,7 +1018,11 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                               {maminRincian.map((row, idx) => {
                                 const rowSub =
                                   row.volume > 0 && row.hargaSatuan !== undefined
-                                    ? Math.round(row.volume * row.hargaSatuan)
+                                    ? computeItemSubtotalWithPpn(
+                                        row.volume,
+                                        row.hargaSatuan,
+                                        row.ppnPersen
+                                      )
                                     : undefined;
                                 return (
                                   <tr key={row.id} className="align-top hover:bg-slate-50/50">
@@ -1074,7 +1082,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         onChange={(e) =>
                                           handleUpdateMaminRow(row.id, { satuan: e.target.value })
                                         }
-                                        placeholder="Orang / Dus"
+                                        placeholder="Orang / Dus / Buah"
                                         className="w-full px-2 py-1 rounded-md border border-slate-300 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
                                       />
                                     </td>
@@ -1111,10 +1119,44 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                         />
                                       </div>
                                       {rowSub !== undefined && (
-                                        <div className="text-[10px] text-right text-slate-500 tabular-nums">
+                                        <div className="text-[10px] text-right text-slate-500 tabular-nums whitespace-nowrap">
                                           Sub: {formatRupiah(rowSub)}
+                                          {row.ppnPersen ? ` (+PPN ${row.ppnPersen}%)` : ''}
                                         </div>
                                       )}
+                                    </td>
+                                    <td className="py-2 px-2">
+                                      <div className="relative">
+                                        <input
+                                          type="text"
+                                          inputMode="decimal"
+                                          aria-label={`PPN persen item mamin #${idx + 1}`}
+                                          value={row.ppnPersen !== undefined ? String(row.ppnPersen) : ''}
+                                          onChange={(e) => {
+                                            const cleaned = e.target.value.replace(',', '.').replace(/[^\d.]/g, '');
+                                            if (cleaned === '') {
+                                              handleUpdateMaminRow(row.id, {
+                                                ppnPersen: undefined,
+                                              });
+                                              return;
+                                            }
+                                            const num = Number(cleaned);
+                                            if (!Number.isFinite(num)) return;
+                                            const clamped = Math.max(
+                                              0,
+                                              Math.min(MAX_PPN_PERSEN, Math.round(num * 100) / 100)
+                                            );
+                                            handleUpdateMaminRow(row.id, {
+                                              ppnPersen: clamped > 0 ? clamped : undefined,
+                                            });
+                                          }}
+                                          placeholder="0"
+                                          className="w-full pl-2 pr-5 py-1 rounded-md border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                        />
+                                        <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-semibold pointer-events-none">
+                                          %
+                                        </span>
+                                      </div>
                                     </td>
                                     <td className="py-2 px-2 text-center">
                                       <button
@@ -1471,7 +1513,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                           • {sr.uraian}: {sr.volume.toLocaleString('id-ID')}{' '}
                                           {sr.satuan}
                                           {sr.hargaSatuan !== undefined
-                                            ? ` @ ${formatRupiah(sr.hargaSatuan)}`
+                                            ? ` @ ${formatRupiah(sr.hargaSatuan)}${
+                                                sr.ppnPersen ? ` + PPN ${sr.ppnPersen}%` : ''
+                                              }`
                                             : ''}
                                         </div>
                                       ))}
@@ -1528,7 +1572,7 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                           <div className="text-[10px] font-semibold text-slate-800 truncate">
                                             {item.uraian} ({item.satuan})
                                           </div>
-                                          <div className="grid grid-cols-2 gap-1">
+                                          <div className="grid grid-cols-3 gap-1">
                                             <div className="relative">
                                               <input
                                                 type="text"
@@ -1587,6 +1631,43 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                                 }}
                                                 className="w-full pl-5 pr-1 py-0.5 rounded border border-amber-300 bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
                                               />
+                                            </div>
+                                            <div className="relative">
+                                              <input
+                                                type="text"
+                                                inputMode="decimal"
+                                                aria-label={`PPN persen ${item.uraian} TA ${rolloverTargetYearText}`}
+                                                disabled={!cand.selected}
+                                                value={
+                                                  item.ppnPersen !== undefined && item.ppnPersen > 0
+                                                    ? String(item.ppnPersen)
+                                                    : ''
+                                                }
+                                                placeholder="PPN"
+                                                onChange={(e) => {
+                                                  const raw = e.target.value.replace(',', '.').replace(/[^\d.]/g, '');
+                                                  if (!raw) {
+                                                    handleRolloverRincianItemChange(
+                                                      cand.sourceRekeningId,
+                                                      item.id,
+                                                      { ppnPersen: undefined }
+                                                    );
+                                                    return;
+                                                  }
+                                                  const num = Number(raw);
+                                                  if (!Number.isFinite(num)) return;
+                                                  const clamped = Math.min(MAX_PPN_PERSEN, Math.max(0, Math.round(num * 100) / 100));
+                                                  handleRolloverRincianItemChange(
+                                                    cand.sourceRekeningId,
+                                                    item.id,
+                                                    { ppnPersen: clamped > 0 ? clamped : undefined }
+                                                  );
+                                                }}
+                                                className="w-full pl-1 pr-4 py-0.5 rounded border border-amber-300 bg-white disabled:bg-slate-100 text-right tabular-nums text-[10px] text-slate-900"
+                                              />
+                                              <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-slate-400">
+                                                %
+                                              </span>
                                             </div>
                                           </div>
                                         </div>
@@ -1812,7 +1893,9 @@ export const ModalKodeRekening: React.FC<ModalKodeRekeningProps> = ({
                                           {[
                                             ru.item.spesifikasi ? `Spek: ${ru.item.spesifikasi}` : '',
                                             ru.item.hargaSatuan !== undefined
-                                              ? `SHS: ${formatRupiah(ru.item.hargaSatuan)}/${ru.item.satuan}`
+                                              ? `SHS: ${formatRupiah(ru.item.hargaSatuan)}/${ru.item.satuan}${
+                                                  ru.item.ppnPersen ? ` (+PPN ${ru.item.ppnPersen}%)` : ''
+                                                }`
                                               : '',
                                           ]
                                             .filter(Boolean)

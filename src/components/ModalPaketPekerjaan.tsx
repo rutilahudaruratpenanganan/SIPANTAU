@@ -39,6 +39,7 @@ import {
   MAX_HARGA_PER_PAX,
   MAX_JUMLAH_PAX,
   MAX_MAMIN_RINCIAN,
+  MAX_PPN_PERSEN,
   MAX_TAHUN_ANGGARAN,
   MAX_TERMIN_PEKERJAAN,
   MEKANISME_PENCAIRAN_LIST,
@@ -51,6 +52,7 @@ import {
   buildDefaultTerminPencairan,
   buildRekeningUniqueKey,
   buildTemplateTahapan,
+  computeItemSubtotalWithPpn,
   computeRekeningMaminTotals,
   createMaminRincianId,
   createTahapId,
@@ -213,6 +215,11 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
             : m.hargaSatuan !== undefined
             ? { hargaSatuan: m.hargaSatuan }
             : {}),
+          ...(matched.ppnPersen !== undefined
+            ? { ppnPersen: matched.ppnPersen }
+            : m.ppnPersen !== undefined
+            ? { ppnPersen: m.ppnPersen }
+            : {}),
         };
       }
       return {
@@ -223,6 +230,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
         volume: 0,
         satuan: m.satuan,
         ...(m.hargaSatuan !== undefined ? { hargaSatuan: m.hargaSatuan } : {}),
+        ...(m.ppnPersen !== undefined ? { ppnPersen: m.ppnPersen } : {}),
       };
     });
     const extraCustom = cleanCurrent.filter(
@@ -874,6 +882,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
             volume: Math.max(0, Math.round(row.volume || 0)),
             satuan: row.satuan.trim(),
             ...(row.hargaSatuan !== undefined ? { hargaSatuan: row.hargaSatuan } : {}),
+            ...(row.ppnPersen !== undefined ? { ppnPersen: row.ppnPersen } : {}),
           }))
         : undefined;
     const derivedNewPax =
@@ -1316,6 +1325,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
               volume: Math.max(0, Math.round(row.volume || 0)),
               satuan: row.satuan.trim(),
               ...(row.hargaSatuan !== undefined ? { hargaSatuan: row.hargaSatuan } : {}),
+              ...(row.ppnPersen !== undefined ? { ppnPersen: row.ppnPersen } : {}),
               ...(row.hargaRealisasi !== undefined ? { hargaRealisasi: row.hargaRealisasi } : {}),
             }))
         : undefined;
@@ -1962,7 +1972,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                           }
                           className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
                         />
-                        <span>Khusus Belanja Makanan &amp; Minuman (Rincian Item DPA &amp; Kuota Tahunan)</span>
+                        <span>Khusus Belanja Makanan &amp; Minuman / Suvenir (Rincian Item DPA &amp; Kuota Tahunan)</span>
                       </label>
                       {effectiveNewRekIsMamin && (
                         <div className="space-y-2">
@@ -2013,7 +2023,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                     key={row.id}
                                     className="p-2 rounded-lg border border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-start"
                                   >
-                                    <div className="sm:col-span-5 space-y-1">
+                                    <div className="sm:col-span-4 space-y-1">
                                       <input
                                         type="text"
                                         maxLength={200}
@@ -2026,7 +2036,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                             )
                                           )
                                         }
-                                        placeholder="Uraian (mis. Full Day Golongan F / Nasi Dus)"
+                                        placeholder="Uraian (mis. Full Day Golongan F / Goodie Bag)"
                                         className="w-full px-2 py-1 rounded border border-slate-300 text-[11px] text-slate-900"
                                       />
                                       <input
@@ -2082,7 +2092,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                             )
                                           )
                                         }
-                                        placeholder="Orang / Dus"
+                                        placeholder="Orang / Dus / Buah"
                                         className="w-full px-2 py-1 rounded border border-slate-300 text-[11px] text-slate-900"
                                       />
                                     </div>
@@ -2114,6 +2124,46 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                         placeholder="SHS"
                                         className="w-full pl-5 pr-1.5 py-1 rounded border border-slate-300 text-right tabular-nums text-[11px] text-slate-900"
                                       />
+                                    </div>
+                                    <div className="sm:col-span-1 relative">
+                                      <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        aria-label={`PPN persen inline mamin #${idx + 1}`}
+                                        value={row.ppnPersen !== undefined ? String(row.ppnPersen) : ''}
+                                        onChange={(e) => {
+                                          const cleaned = e.target.value.replace(',', '.').replace(/[^\d.]/g, '');
+                                          if (cleaned === '') {
+                                            setNewRekMaminRincian((prev) =>
+                                              prev.map((r) =>
+                                                r.id === row.id ? { ...r, ppnPersen: undefined } : r
+                                              )
+                                            );
+                                            return;
+                                          }
+                                          const num = Number(cleaned);
+                                          if (!Number.isFinite(num)) return;
+                                          const clamped = Math.max(
+                                            0,
+                                            Math.min(MAX_PPN_PERSEN, Math.round(num * 100) / 100)
+                                          );
+                                          setNewRekMaminRincian((prev) =>
+                                            prev.map((r) =>
+                                              r.id === row.id
+                                                ? {
+                                                    ...r,
+                                                    ppnPersen: clamped > 0 ? clamped : undefined,
+                                                  }
+                                                : r
+                                            )
+                                          );
+                                        }}
+                                        placeholder="PPN"
+                                        className="w-full pl-1 pr-3.5 py-1 rounded border border-slate-300 text-right tabular-nums text-[11px] text-slate-900"
+                                      />
+                                      <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-slate-400 pointer-events-none">
+                                        %
+                                      </span>
                                     </div>
                                     <div className="sm:col-span-1 flex justify-end">
                                       <button
@@ -2482,14 +2532,14 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                   <div>
                     <div className="font-bold text-slate-900 flex items-center gap-1.5">
                       <UtensilsCrossed className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>Khusus Belanja Makanan &amp; Minuman (Rapat / Lapangan / Jamuan)</span>
+                      <span>Khusus Belanja Makanan &amp; Minuman / Suvenir (Rapat / Lapangan / Jamuan)</span>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-0.5">
                       Aktif otomatis untuk rekening SIPD{' '}
                       <span className="font-mono font-semibold text-slate-700">
-                        5.1.02.01.01.0052–0058
+                        5.1.02.01.01.0052–0058 &amp; 5.1.02.01.01.0035
                       </span>{' '}
-                      atau uraian konsumsi. Mengikuti batas tertinggi SHS (Perpres 33/2020) &amp; pertanggungjawaban riil <strong>At Cost</strong>.
+                      (Mamin &amp; Suvenir/Cendera Mata). Mengikuti batas tertinggi SHS (Perpres 33/2020) &amp; pertanggungjawaban riil <strong>At Cost</strong>.
                     </p>
                   </div>
                 </label>
@@ -2558,6 +2608,7 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                 <th className="py-1.5 px-2 w-32 text-right">
                                   Harga Satuan (SHS)
                                 </th>
+                                <th className="py-1.5 px-2 w-20 text-right">PPN (%)</th>
                                 <th className="py-1.5 px-2 w-36 text-right">
                                   Realisasi / Satuan (At Cost)
                                 </th>
@@ -2572,17 +2623,25 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                 const isMasterRow = Boolean(masterUsage);
                                 const rowEstimasi =
                                   row.volume > 0 && row.hargaSatuan !== undefined
-                                    ? Math.round(row.volume * row.hargaSatuan)
+                                    ? computeItemSubtotalWithPpn(
+                                        row.volume,
+                                        row.hargaSatuan,
+                                        row.ppnPersen
+                                      )
                                     : undefined;
                                 const rowRealisasiTotal =
                                   row.volume > 0 && row.hargaRealisasi !== undefined
                                     ? Math.round(row.volume * row.hargaRealisasi)
                                     : undefined;
+                                const rowShsUnitMax =
+                                  row.hargaSatuan !== undefined && row.hargaSatuan > 0
+                                    ? computeItemSubtotalWithPpn(1, row.hargaSatuan, row.ppnPersen)
+                                    : 0;
                                 const rowOverShs =
                                   row.hargaSatuan !== undefined &&
                                   row.hargaRealisasi !== undefined &&
                                   row.hargaSatuan > 0 &&
-                                  row.hargaRealisasi > row.hargaSatuan;
+                                  row.hargaRealisasi > rowShsUnitMax;
 
                                 return (
                                   <tr
@@ -2729,8 +2788,44 @@ export const ModalPaketPekerjaan: React.FC<ModalPaketPekerjaanProps> = ({
                                       {rowEstimasi !== undefined && (
                                         <div className="text-[10px] text-right text-slate-500 tabular-nums">
                                           Est: {formatRupiah(rowEstimasi)}
+                                          {row.ppnPersen ? ` (+PPN ${row.ppnPersen}%)` : ''}
                                         </div>
                                       )}
+                                    </td>
+                                    <td className="py-2 px-2">
+                                      <div className="relative">
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={MAX_PPN_PERSEN}
+                                          step="any"
+                                          aria-label={`PPN persen ${row.uraian || `#${idx + 1}`}`}
+                                          value={row.ppnPersen !== undefined ? row.ppnPersen : ''}
+                                          onChange={(e) => {
+                                            const raw = e.target.value.trim();
+                                            if (raw === '') {
+                                              handleUpdatePaketMaminRow(row.id, {
+                                                ppnPersen: undefined,
+                                              });
+                                              return;
+                                            }
+                                            const num = Number(raw);
+                                            if (!Number.isFinite(num)) return;
+                                            const clamped = Math.max(
+                                              0,
+                                              Math.min(MAX_PPN_PERSEN, Math.round(num * 100) / 100)
+                                            );
+                                            handleUpdatePaketMaminRow(row.id, {
+                                              ppnPersen: clamped > 0 ? clamped : undefined,
+                                            });
+                                          }}
+                                          placeholder="0"
+                                          className="w-full pl-2 pr-5 py-1 rounded border border-slate-300 bg-white text-right tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                        />
+                                        <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-semibold pointer-events-none">
+                                          %
+                                        </span>
+                                      </div>
                                     </td>
                                     <td className="py-2 px-2 space-y-1">
                                       <div className="relative">

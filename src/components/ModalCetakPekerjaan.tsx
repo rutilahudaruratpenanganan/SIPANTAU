@@ -27,6 +27,7 @@ import {
   SKEMA_PEMBAYARAN_LIST,
   STATUS_PENCAIRAN_LIST,
   calculatePekerjaanStats,
+  computeItemSubtotalWithPpn,
   computePaketProgress,
   filterPaketPekerjaan,
   formatRupiah,
@@ -1108,7 +1109,9 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                           {u.terpakai.toLocaleString('id-ID')}/
                                           {u.item.volume.toLocaleString('id-ID')} {u.item.satuan}
                                           {typeof u.item.hargaSatuan === 'number'
-                                            ? ` @ ${formatRupiah(u.item.hargaSatuan)}`
+                                            ? ` @ ${formatRupiah(u.item.hargaSatuan)}${
+                                                u.item.ppnPersen ? ` (+PPN ${u.item.ppnPersen}%)` : ''
+                                              }`
                                             : ''}
                                           {' · '}
                                           <span
@@ -1680,10 +1683,20 @@ export const ModalCetakPekerjaan: React.FC<ModalCetakPekerjaanProps> = ({
                                         <td className="border border-slate-300 px-2 py-1 text-right">
                                           {typeof ri.hargaSatuan === 'number' ? (
                                             <div>
-                                              <div>{formatRupiah(ri.hargaSatuan)}</div>
+                                              <div>
+                                                {formatRupiah(ri.hargaSatuan)}
+                                                {ri.ppnPersen ? ` (+PPN ${ri.ppnPersen}%)` : ''}
+                                              </div>
                                               {ri.volume > 0 && (
                                                 <div className="text-[9px] text-slate-500">
-                                                  Est: {formatRupiah(Math.round(ri.volume * ri.hargaSatuan))}
+                                                  Est:{' '}
+                                                  {formatRupiah(
+                                                    computeItemSubtotalWithPpn(
+                                                      ri.volume,
+                                                      ri.hargaSatuan,
+                                                      ri.ppnPersen
+                                                    )
+                                                  )}
                                                 </div>
                                               )}
                                             </div>

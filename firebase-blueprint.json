@@ -559,7 +559,7 @@
         },
         "isMakananMinuman": {
           "type": "boolean",
-          "description": "Penanda khusus Kode Rekening Belanja Makanan dan Minuman (SIPD 5.1.02.01.01.0052-0058)"
+          "description": "Penanda khusus Kode Rekening Belanja Makanan dan Minuman (SIPD 5.1.02.01.01.0052-0058) serta Suvenir/Cendera Mata (5.1.02.01.01.0035)"
         },
         "jumlahPax": {
           "type": "integer",
@@ -571,7 +571,7 @@
         },
         "maminRincian": {
           "type": "array",
-          "description": "Daftar 1-30 rincian komponen kuota Makanan dan Minuman (uraian, spesifikasi, volume, satuan, hargaSatuan)"
+          "description": "Daftar 1-30 rincian komponen kuota Makanan dan Minuman / Suvenir (uraian, spesifikasi, volume, satuan, hargaSatuan, ppnPersen)"
         },
         "catatan": {
           "type": "string",
@@ -693,7 +693,7 @@
         },
         "maminPemakaian": {
           "type": "array",
-          "description": "Daftar 1-30 rincian pemakaian komponen Makanan dan Minuman per kegiatan (rekeningRincianId, uraian, spesifikasi, volume, satuan, hargaSatuan, hargaRealisasi)"
+          "description": "Daftar 1-30 rincian pemakaian komponen Makanan dan Minuman / Suvenir per kegiatan (rekeningRincianId, uraian, spesifikasi, volume, satuan, hargaSatuan, ppnPersen, hargaRealisasi)"
         },
         "tanggalMulai": {
           "type": "string",

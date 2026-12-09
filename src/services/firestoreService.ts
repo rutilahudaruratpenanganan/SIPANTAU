@@ -1604,6 +1604,7 @@ function docToPaketPekerjaan(id: string, data: Record<string, unknown>): PaketPe
       volume: typeof mi.volume === 'number' ? mi.volume : 0,
       satuan: String(mi.satuan || 'Pax'),
       hargaSatuan: typeof mi.hargaSatuan === 'number' ? mi.hargaSatuan : undefined,
+      ppnPersen: typeof mi.ppnPersen === 'number' && mi.ppnPersen > 0 ? mi.ppnPersen : undefined,
       hargaRealisasi: typeof mi.hargaRealisasi === 'number' ? mi.hargaRealisasi : undefined,
     }))
     .filter((mi) => mi.uraian.trim() !== '' && mi.volume > 0);
@@ -1695,6 +1696,12 @@ export interface RekeningAnggaranMutationPayload {
   catatan?: string;
 }
 
+function clampPpnPersen(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  const clamped = Math.max(0, Math.min(100, Math.round(val * 100) / 100));
+  return clamped > 0 ? clamped : undefined;
+}
+
 function sanitizeRekeningMaminRincian(
   items?: RekeningMaminItem[]
 ): RekeningMaminItem[] {
@@ -1713,6 +1720,7 @@ function sanitizeRekeningMaminRincian(
     const rawHarga = clampMoney(raw.hargaSatuan);
     const cleanHarga =
       rawHarga !== undefined ? Math.min(1_000_000_000, rawHarga) : undefined;
+    const cleanPpn = clampPpnPersen(raw.ppnPersen);
     const item: RekeningMaminItem = {
       id: clampStr(raw.id, LIMITS.ID) || `mamin-${Date.now()}-${idx + 1}`,
       uraian: cleanUraian,
@@ -1721,6 +1729,7 @@ function sanitizeRekeningMaminRincian(
     };
     if (cleanSpek) item.spesifikasi = cleanSpek;
     if (cleanHarga !== undefined) item.hargaSatuan = cleanHarga;
+    if (cleanPpn !== undefined) item.ppnPersen = cleanPpn;
     sanitized.push(item);
   }
   return sanitized;
@@ -1745,6 +1754,7 @@ function sanitizePaketMaminPemakaian(
     const rawHarga = clampMoney(raw.hargaSatuan);
     const cleanHarga =
       rawHarga !== undefined ? Math.min(1_000_000_000, rawHarga) : undefined;
+    const cleanPpn = clampPpnPersen(raw.ppnPersen);
     const cleanRealisasi = clampMoney(raw.hargaRealisasi);
     const item: PaketMaminPemakaianItem = {
       id: clampStr(raw.id, LIMITS.ID) || `pktmamin-${Date.now()}-${idx + 1}`,
@@ -1755,6 +1765,7 @@ function sanitizePaketMaminPemakaian(
     if (cleanRekItemId) item.rekeningRincianId = cleanRekItemId;
     if (cleanSpek) item.spesifikasi = cleanSpek;
     if (cleanHarga !== undefined) item.hargaSatuan = cleanHarga;
+    if (cleanPpn !== undefined) item.ppnPersen = cleanPpn;
     if (cleanRealisasi !== undefined) item.hargaRealisasi = cleanRealisasi;
     sanitized.push(item);
   }
@@ -1815,6 +1826,7 @@ function docToRekeningAnggaran(
       volume: typeof ri.volume === 'number' ? ri.volume : 0,
       satuan: String(ri.satuan || 'Pax'),
       hargaSatuan: typeof ri.hargaSatuan === 'number' ? ri.hargaSatuan : undefined,
+      ppnPersen: typeof ri.ppnPersen === 'number' && ri.ppnPersen > 0 ? ri.ppnPersen : undefined,
     }))
     .filter((ri) => ri.uraian.trim() !== '');
 

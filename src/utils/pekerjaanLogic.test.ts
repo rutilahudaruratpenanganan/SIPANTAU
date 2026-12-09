@@ -15,6 +15,7 @@ import {
   buildRolloverRekeningPreview,
   buildTemplateTahapan,
   calculatePekerjaanStats,
+  computeItemSubtotalWithPpn,
   computePaketProgress,
   computeRekeningMaminTotals,
   countCalendarDaysBetweenIso,
@@ -2592,6 +2593,203 @@ test('Rollover tahun berikutnya mereset seluruh nominal (pagu, kuota pax, volume
   assert.equal(rolledMaminSummary.rincianUsage.length, 2);
   assert.equal(rolledMaminSummary.rincianUsage[0].item.volume, 0);
 });
+
+test('Suvenir/Cendera Mata (5.1.02.01.001.00035) mengikuti aturan Belanja Makanan & Minuman lengkap dengan satuan Buah dan PPN 11%', () => {
+  // 1. Deteksi kode rekening SIPD (2 digit & 3-5 digit Pemda) serta teks Suvenir / Cendera Mata
+  assert.equal(
+    isKodeRekeningMakananMinuman(
+      '5.1.02.01.001.00035',
+      'Belanja Alat/Bahan untuk Kegiatan Kantor- Suvenir/Cendera Mata'
+    ),
+    true
+  );
+  assert.equal(
+    isKodeRekeningMakananMinuman(
+      '1.04.02.2.05.0001 5.1.02.01.01.0035',
+      'Belanja Alat/Bahan untuk Kegiatan Kantor-Suvenir/Cendera Mata'
+    ),
+    true
+  );
+  assert.equal(
+    isTextMakananMinuman('Pengadaan Goodie Bag', 'Suvenir berlogo', 'Cendera Mata Peserta'),
+    true
+  );
+  assert.equal(SATUAN_MAMIN_PRESETS.includes('Buah'), true);
+  assert.equal(SATUAN_MAMIN_PRESETS.includes('Unit'), true);
+
+  // 2. Perhitungan DPA sebelum & sesudah PPN 11% persis angka SIPD
+  assert.equal(computeItemSubtotalWithPpn(200, 100000, 11), 22200000);
+  assert.equal(computeItemSubtotalWithPpn(359, 100000, 11), 39849000);
+  assert.equal(computeItemSubtotalWithPpn(1, 100000, 11), 111000);
+
+  const dpaSuvenirItems = normalizeMaminRincian([
+    {
+      id: 'item-goodiebag',
+      uraian: 'Goodie Bag',
+      spesifikasi: 'Souvenir berlogo',
+      volume: 359,
+      satuan: 'Buah',
+      hargaSatuan: 100000,
+      ppnPersen: 11,
+    },
+  ]);
+  const suvenirTotals = computeRekeningMaminTotals(dpaSuvenirItems);
+  assert.equal(suvenirTotals.totalVolume, 359);
+  assert.equal(suvenirTotals.estimasiPagu, 39849000);
+  assert.equal(suvenirTotals.summaryLabel, '359 Buah');
+
+  // Dua baris satuan sama (Buah) dengan PPN berbeda tetap dipisah dalam summaryLabel
+  const mixedPpnBuah = computeRekeningMaminTotals([
+    { uraian: 'Goodie Bag PPN', volume: 200, satuan: 'Buah', hargaSatuan: 100000, ppnPersen: 11 },
+    { uraian: 'Goodie Bag Non-PPN', volume: 100, satuan: 'Buah', hargaSatuan: 100000 },
+  ]);
+  assert.equal(
+    mixedPpnBuah.summaryLabel,
+    '200 Buah (@ Rp\u00a0100.000 +PPN 11%) · 100 Buah (@ Rp\u00a0100.000)'
+  );
+
+  // Validasi PPN persen di luar 0..100 ditolak
+  assert.equal(
+    validateRekeningAnggaranInput(
+      {
+        kodeRekening: '5.1.02.01.001.00035',
+        uraian: 'Belanja Alat/Bahan untuk Kegiatan Kantor- Suvenir/Cendera Mata',
+        tahunAnggaran: 2026,
+        paguAnggaran: 39849000,
+        isMakananMinuman: true,
+        maminRincian: [
+          {
+            id: 'bad-ppn',
+            uraian: 'Goodie Bag',
+            volume: 359,
+            satuan: 'Buah',
+            hargaSatuan: 100000,
+            ppnPersen: 150,
+          },
+        ],
+      },
+      []
+    ),
+    'Baris Mamin #1 (Goodie Bag): PPN (%) harus bernilai antara 0% hingga 100%.'
+  );
+
+  const rekSuvenir: RekeningAnggaran = {
+    id: 'rek-suvenir-2026',
+    kodeRekening: '5.1.02.01.001.00035',
+    uraian: 'Belanja Alat/Bahan untuk Kegiatan Kantor- Suvenir/Cendera Mata',
+    subKegiatan: 'Koordinasi dan Sinkronisasi Pengendalian',
+    tahunAnggaran: 2026,
+    paguAnggaran: 39849000,
+    isMakananMinuman: true,
+    jumlahPax: 359,
+    maminRincian: dpaSuvenirItems,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-01-10',
+    updatedAt: '2026-01-10',
+  };
+  assert.equal(isRekeningMakananMinuman(rekSuvenir), true);
+
+  // 3. Pemakaian di Kegiatan: realisasi Rp 111.000/Buah (termasuk PPN 11%) sesuai batas SHS; Rp 112.000/Buah melebihi SHS
+  const stages = buildTemplateTahapan('Badan Usaha');
+  const pktSesuaiShs: PaketPekerjaan = {
+    id: 'pkt-suv-ok',
+    rekeningId: rekSuvenir.id,
+    kodeRekening: rekSuvenir.kodeRekening,
+    namaRekening: rekSuvenir.uraian,
+    namaKegiatan: 'Sosialisasi Pengendalian Perumahan',
+    subKegiatan: 'Koordinasi dan Sinkronisasi Pengendalian',
+    pekerjaan: 'Pengadaan Goodie Bag Peserta',
+    jenisPelaksanaan: 'Badan Usaha',
+    tahunAnggaran: 2026,
+    nilaiAnggaran: 39849000,
+    nilaiKontrak: 21000000,
+    isMakananMinuman: true,
+    maminPemakaian: normalizeMaminPemakaian([
+      {
+        id: 'pm-suv-1',
+        rekeningRincianId: 'item-goodiebag',
+        uraian: 'Goodie Bag',
+        spesifikasi: 'Souvenir berlogo',
+        volume: 200,
+        satuan: 'Buah',
+        hargaSatuan: 100000,
+        ppnPersen: 11,
+        hargaRealisasi: 105000, // 200 * 105.000 = 21.000.000 <= 22.200.000 (111.000 termasuk PPN 11%)
+      },
+    ]),
+    tanggalMulai: '2026-04-01',
+    tenggatWaktu: '2026-04-10',
+    tahapan: stages,
+    dibuatOlehId: 'p1',
+    dibuatOlehNama: 'Yuliani',
+    createdAt: '2026-04-01',
+    updatedAt: '2026-04-01',
+  };
+
+  const sumOk = summarizeMakananMinuman(pktSesuaiShs);
+  assert.equal(sumOk.isActive, true);
+  assert.equal(sumOk.estimasiTotal, 22200000);
+  assert.equal(sumOk.hargaPerPax, 111000);
+  assert.equal(sumOk.hargaRealisasi, 21000000);
+  assert.equal(sumOk.melebihiEstimasi, false);
+  assert.equal(sumOk.hasExceedingItemShs, false);
+  assert.equal(sumOk.melebihiHargaPerPax, false);
+
+  const pktOverShs: PaketPekerjaan = {
+    ...pktSesuaiShs,
+    id: 'pkt-suv-over',
+    maminPemakaian: normalizeMaminPemakaian([
+      {
+        id: 'pm-suv-2',
+        rekeningRincianId: 'item-goodiebag',
+        uraian: 'Goodie Bag',
+        spesifikasi: 'Souvenir berlogo',
+        volume: 100,
+        satuan: 'Buah',
+        hargaSatuan: 100000,
+        ppnPersen: 11,
+        hargaRealisasi: 112000, // > 111.000 batas SHS termasuk PPN 11%
+      },
+    ]),
+  };
+  const sumOver = summarizeMakananMinuman(pktOverShs);
+  assert.equal(sumOver.estimasiTotal, 11100000);
+  assert.equal(sumOver.hargaRealisasi, 11200000);
+  assert.equal(sumOver.hasExceedingItemShs, true);
+  assert.equal(sumOver.melebihiHargaPerPax, true);
+
+  // Sisa kuota Goodie Bag (359 - 200 - 100 = 59 Buah)
+  const [rekSum] = summarizeRekeningAnggaran(
+    [rekSuvenir],
+    [pktSesuaiShs, pktOverShs],
+    '2026-04-05'
+  );
+  assert.equal(rekSum.isMakananMinuman, true);
+  assert.equal(rekSum.kuotaPax, 359);
+  assert.equal(rekSum.totalPaxTerpakai, 300);
+  assert.equal(rekSum.sisaPax, 59);
+  assert.equal(rekSum.hargaPerPax, 111000);
+  assert.equal(rekSum.rincianUsage[0].sisa, 59);
+
+  // CSV menampilkan detail + PPN 11%
+  const csv = buildPekerjaanCsvContent([pktSesuaiShs], '2026-04-05', [rekSuvenir]);
+  assert.equal(csv.includes('Goodie Bag: 200 Buah'), true);
+  assert.equal(csv.includes('+ PPN 11%'), true);
+
+  // Rollover reset-to-0 menghapus PPN, SHS, volume, dan pagu untuk diedit ulang di TA 2027
+  const rolloverReset = buildRolloverRekeningPreview([rekSuvenir], 2026, 2027, false);
+  assert.equal(rolloverReset.candidates[0].paguAnggaran, 0);
+  assert.equal(rolloverReset.candidates[0].maminRincian?.[0].volume, 0);
+  assert.equal(rolloverReset.candidates[0].maminRincian?.[0].hargaSatuan, undefined);
+  assert.equal(rolloverReset.candidates[0].maminRincian?.[0].ppnPersen, undefined);
+
+  // Rollover copy membawa PPN 11%
+  const rolloverCopy = buildRolloverRekeningPreview([rekSuvenir], 2026, 2027, true);
+  assert.equal(rolloverCopy.candidates[0].paguAnggaran, 39849000);
+  assert.equal(rolloverCopy.candidates[0].maminRincian?.[0].ppnPersen, 11);
+});
+
 
 
 

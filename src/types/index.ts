@@ -220,6 +220,7 @@ export interface RekeningMaminItem {
   volume: number;
   satuan: string;
   hargaSatuan?: number;
+  ppnPersen?: number; // Persentase PPN opsional (mis. 11 untuk PPN 11%)
 }
 
 export interface PaketMaminPemakaianItem {
@@ -230,6 +231,7 @@ export interface PaketMaminPemakaianItem {
   volume: number;
   satuan: string;
   hargaSatuan?: number;
+  ppnPersen?: number; // Persentase PPN opsional (mis. 11 untuk PPN 11%)
   hargaRealisasi?: number; // Harga satuan realisasi (At Cost) per satuan; subtotal item = volume * hargaRealisasi
 }
 

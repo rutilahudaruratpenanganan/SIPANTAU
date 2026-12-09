@@ -37,13 +37,34 @@ export const MAX_JUMLAH_PAX = 1_000_000;
 export const MAX_HARGA_PER_PAX = 1_000_000_000;
 export const MAX_HARGA_REALISASI = 1_000_000_000_000;
 export const MAX_MAMIN_RINCIAN = 30;
-export const SATUAN_MAMIN_PRESETS = ['Orang', 'Dus', 'Pax', 'Kotak', 'Porsi', 'Paket'];
+export const MAX_PPN_PERSEN = 100;
+export const SATUAN_MAMIN_PRESETS = ['Orang', 'Dus', 'Pax', 'Kotak', 'Porsi', 'Paket', 'Buah', 'Unit'];
 export const MAX_KODE_SUBKEGIATAN = 100;
 export const MAX_NAMA_SUBKEGIATAN = 300;
 export const MAX_CATATAN_SUBKEGIATAN = 500;
 
 export function createMaminRincianId(index: number): string {
   return `mamin-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function normalizePpnPersen(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  const clamped = Math.max(0, Math.min(MAX_PPN_PERSEN, Math.round(val * 100) / 100));
+  return clamped > 0 ? clamped : undefined;
+}
+
+export function computeItemSubtotalWithPpn(
+  volume: number,
+  hargaSatuan: number,
+  ppnPersen?: number
+): number {
+  const safeVol = Number.isFinite(volume) && volume > 0 ? volume : 0;
+  const safeHarga = Number.isFinite(hargaSatuan) && hargaSatuan >= 0 ? hargaSatuan : 0;
+  const safePpn =
+    typeof ppnPersen === 'number' && Number.isFinite(ppnPersen) && ppnPersen > 0
+      ? Math.min(MAX_PPN_PERSEN, ppnPersen)
+      : 0;
+  return Math.round(safeVol * safeHarga * (1 + safePpn / 100));
 }
 
 export function normalizeMaminRincian(
@@ -62,6 +83,7 @@ export function normalizeMaminRincian(
       typeof item.hargaSatuan === 'number' && Number.isFinite(item.hargaSatuan)
         ? Math.max(0, Math.min(MAX_HARGA_PER_PAX, Math.round(item.hargaSatuan)))
         : undefined;
+    const cleanPpn = normalizePpnPersen(item.ppnPersen);
     return {
       id: (item.id || '').trim() || createMaminRincianId(idx + 1),
       uraian: cleanUraian,
@@ -69,6 +91,7 @@ export function normalizeMaminRincian(
       volume: cleanVol,
       satuan: cleanSatuan,
       ...(cleanHarga !== undefined ? { hargaSatuan: cleanHarga } : {}),
+      ...(cleanPpn !== undefined ? { ppnPersen: cleanPpn } : {}),
     };
   });
 }
@@ -90,6 +113,7 @@ export function normalizeMaminPemakaian(
       typeof item.hargaSatuan === 'number' && Number.isFinite(item.hargaSatuan)
         ? Math.max(0, Math.min(MAX_HARGA_PER_PAX, Math.round(item.hargaSatuan)))
         : undefined;
+    const cleanPpn = normalizePpnPersen(item.ppnPersen);
     const cleanRealisasi =
       typeof item.hargaRealisasi === 'number' && Number.isFinite(item.hargaRealisasi)
         ? Math.max(0, Math.min(MAX_HARGA_REALISASI, Math.round(item.hargaRealisasi)))
@@ -102,6 +126,7 @@ export function normalizeMaminPemakaian(
       volume: cleanVol,
       satuan: cleanSatuan,
       ...(cleanHarga !== undefined ? { hargaSatuan: cleanHarga } : {}),
+      ...(cleanPpn !== undefined ? { ppnPersen: cleanPpn } : {}),
       ...(cleanRealisasi !== undefined ? { hargaRealisasi: cleanRealisasi } : {}),
     };
   });
@@ -111,6 +136,7 @@ export interface MaminSatuanBreakdown {
   satuan: string;
   volume: number;
   hargaSatuan?: number;
+  ppnPersen?: number;
   uraian?: string;
 }
 
@@ -126,12 +152,12 @@ export interface RekeningMaminTotals {
 
 export function computeRekeningMaminTotals(
   items: Array<
-    Pick<RekeningMaminItem, 'volume' | 'satuan' | 'hargaSatuan'> & { uraian?: string }
+    Pick<RekeningMaminItem, 'volume' | 'satuan' | 'hargaSatuan' | 'ppnPersen'> & { uraian?: string }
   > = []
 ): RekeningMaminTotals {
   const bucketMap = new Map<
     string,
-    { label: string; normSatuan: string; volume: number; hargaSatuan?: number; uraian?: string }
+    { label: string; normSatuan: string; volume: number; hargaSatuan?: number; ppnPersen?: number; uraian?: string }
   >();
   let totalVolume = 0;
   let estimasiPagu = 0;
@@ -150,10 +176,11 @@ export function computeRekeningMaminTotals(
       Number.isFinite(item.hargaSatuan) &&
       item.hargaSatuan >= 0;
     const roundedHarga = hasHarga ? Math.round(item.hargaSatuan!) : undefined;
+    const cleanPpn = normalizePpnPersen(item.ppnPersen);
 
-    // Jangan gabungkan item dengan satuan sama (mis. Dus) jika harga satuannya berbeda
+    // Jangan gabungkan item dengan satuan sama (mis. Dus) jika harga satuannya atau PPN-nya berbeda
     const groupKey = hasHarga
-      ? `${normSatuan}::harga:${roundedHarga}`
+      ? `${normSatuan}::harga:${roundedHarga}::ppn:${cleanPpn ?? 0}`
       : cleanUraian
       ? `${normSatuan}::uraian:${cleanUraian.toLowerCase()}`
       : `${normSatuan}::plain`;
@@ -169,6 +196,7 @@ export function computeRekeningMaminTotals(
           normSatuan,
           volume: vol,
           ...(roundedHarga !== undefined ? { hargaSatuan: roundedHarga } : {}),
+          ...(cleanPpn !== undefined ? { ppnPersen: cleanPpn } : {}),
           ...(cleanUraian ? { uraian: cleanUraian } : {}),
         });
       }
@@ -176,7 +204,7 @@ export function computeRekeningMaminTotals(
     if (hasHarga) {
       hasPricedItem = true;
       if (vol > 0) {
-        estimasiPagu += Math.round(vol * item.hargaSatuan!);
+        estimasiPagu += computeItemSubtotalWithPpn(vol, item.hargaSatuan!, cleanPpn);
       }
     }
   }
@@ -191,6 +219,7 @@ export function computeRekeningMaminTotals(
     satuan: v.label,
     volume: v.volume,
     ...(v.hargaSatuan !== undefined ? { hargaSatuan: v.hargaSatuan } : {}),
+    ...(v.ppnPersen !== undefined ? { ppnPersen: v.ppnPersen } : {}),
     ...(v.uraian !== undefined ? { uraian: v.uraian } : {}),
   }));
   const summaryLabel =
@@ -200,7 +229,7 @@ export function computeRekeningMaminTotals(
             const base = `${b.volume.toLocaleString('id-ID')} ${b.label}`;
             if ((satuanCount.get(b.normSatuan) || 0) > 1) {
               if (b.hargaSatuan !== undefined) {
-                return `${base} (@ ${formatRupiah(b.hargaSatuan)})`;
+                return `${base} (@ ${formatRupiah(b.hargaSatuan)}${b.ppnPersen ? ` +PPN ${b.ppnPersen}%` : ''})`;
               }
               if (b.uraian) {
                 return `${base} (${b.uraian})`;
@@ -239,11 +268,11 @@ export function matchPaketItemToRekeningItem(
 }
 
 const MAKANAN_MINUMAN_TEXT_REGEX =
-  /makanan\s*(?:dan|&)?\s*minuman|makan\s*(?:dan|&)?\s*minum|\bmamin\b|kudapan|snack\s*(?:rapat|kegiatan|tamu|peserta)?|jamuan\s*(?:tamu|rapat)?|konsumsi\s*(?:rapat|kegiatan|lapangan|peserta)/i;
+  /makanan\s*(?:dan|&)?\s*minuman|makan\s*(?:dan|&)?\s*minum|\bmamin\b|kudapan|snack\s*(?:rapat|kegiatan|tamu|peserta)?|jamuan\s*(?:tamu|rapat)?|konsumsi\s*(?:rapat|kegiatan|lapangan|peserta)|suvenir|souvenir|cendera\s*mata|cinderamata/i;
 
-// SIPD Kode Rekening Belanja Makanan dan Minuman:
-// 5.1.02.01.01.0052..0058 (baku SIPD) atau format Pemda 3-5 digit seperti 5.1.02.01.001.00052..00058
-const MAKANAN_MINUMAN_REKENING_CODE_REGEX = /^5\.1\.02\.01\.0*1\.0*5[2-8](?:$|\.)/;
+// SIPD Kode Rekening Belanja Makanan dan Minuman (0052..0058) & Suvenir/Cendera Mata (0035):
+// 5.1.02.01.01.0052..0058 / 5.1.02.01.01.0035 (baku SIPD) atau format Pemda 3-5 digit seperti 5.1.02.01.001.00052..00058 / 5.1.02.01.001.00035
+const MAKANAN_MINUMAN_REKENING_CODE_REGEX = /^5\.1\.02\.01\.0*1\.0*(?:35|5[2-8])(?:$|\.)/;
 
 export function isKodeRekeningMakananMinuman(
   kodeRekening?: string,
@@ -365,7 +394,7 @@ export function summarizeMakananMinuman(
     paket.hargaPerPax >= 0
       ? Math.round(paket.hargaPerPax)
       : activeRincian.length === 1 && activeRincian[0].hargaSatuan !== undefined
-      ? activeRincian[0].hargaSatuan
+      ? computeItemSubtotalWithPpn(1, activeRincian[0].hargaSatuan, activeRincian[0].ppnPersen)
       : undefined;
 
   let itemRealisasiSum = 0;
@@ -375,12 +404,11 @@ export function summarizeMakananMinuman(
     if (typeof item.hargaRealisasi === 'number' && Number.isFinite(item.hargaRealisasi)) {
       hasItemRealisasi = true;
       itemRealisasiSum += Math.round(item.volume * item.hargaRealisasi);
-      if (
-        typeof item.hargaSatuan === 'number' &&
-        item.hargaSatuan > 0 &&
-        item.hargaRealisasi > item.hargaSatuan
-      ) {
-        hasExceedingItemShs = true;
+      if (typeof item.hargaSatuan === 'number' && item.hargaSatuan > 0) {
+        const shsUnitMax = computeItemSubtotalWithPpn(1, item.hargaSatuan, item.ppnPersen);
+        if (item.hargaRealisasi > shsUnitMax) {
+          hasExceedingItemShs = true;
+        }
       }
     }
   }
@@ -973,6 +1001,14 @@ export function validateRekeningAnggaranInput(
         ) {
           return `${rowLabel} (${rowUraian}): Harga Satuan (SHS) harus bernilai Rp 0 hingga ${formatRupiah(MAX_HARGA_PER_PAX)}.`;
         }
+        if (
+          row.ppnPersen !== undefined &&
+          (!Number.isFinite(row.ppnPersen) ||
+            row.ppnPersen < 0 ||
+            row.ppnPersen > MAX_PPN_PERSEN)
+        ) {
+          return `${rowLabel} (${rowUraian}): PPN (%) harus bernilai antara 0% hingga ${MAX_PPN_PERSEN}%.`;
+        }
         sumVol += row.volume;
       }
       if (sumVol > MAX_JUMLAH_PAX) {
@@ -1377,7 +1413,7 @@ export function summarizeRekeningAnggaran(
         rekening.hargaPerPax >= 0
           ? Math.round(rekening.hargaPerPax)
           : maminRincian.length === 1 && maminRincian[0].hargaSatuan !== undefined
-          ? maminRincian[0].hargaSatuan
+          ? computeItemSubtotalWithPpn(1, maminRincian[0].hargaSatuan, maminRincian[0].ppnPersen)
           : undefined;
       const sisaPax = kuotaPax !== undefined ? kuotaPax - totalPaxTerpakai : undefined;
       const serapanPaxPersen =
@@ -2359,6 +2395,14 @@ export function validatePaketPekerjaanInput(input: PaketValidationInput): string
           return `${rowLabel} (${rowUraian}): Harga Satuan (SHS) maksimal ${formatRupiah(MAX_HARGA_PER_PAX)}.`;
         }
         if (
+          row.ppnPersen !== undefined &&
+          (!Number.isFinite(row.ppnPersen) ||
+            row.ppnPersen < 0 ||
+            row.ppnPersen > MAX_PPN_PERSEN)
+        ) {
+          return `${rowLabel} (${rowUraian}): PPN (%) harus bernilai antara 0% hingga ${MAX_PPN_PERSEN}%.`;
+        }
+        if (
           row.hargaRealisasi !== undefined &&
           (!Number.isFinite(row.hargaRealisasi) ||
             row.hargaRealisasi < 0 ||
@@ -2968,7 +3012,15 @@ export function buildPekerjaanCsvContent(
             .map((mi) => {
               const parts: string[] = [];
               if (mi.spesifikasi) parts.push(`Spek: ${mi.spesifikasi}`);
-              if (mi.hargaSatuan !== undefined) parts.push(`SHS ${formatRupiah(mi.hargaSatuan)}`);
+              if (mi.hargaSatuan !== undefined) {
+                parts.push(
+                  `SHS ${formatRupiah(mi.hargaSatuan)}${
+                    typeof mi.ppnPersen === 'number' && mi.ppnPersen > 0
+                      ? ` + PPN ${mi.ppnPersen}%`
+                      : ''
+                  }`
+                );
+              }
               if (mi.hargaRealisasi !== undefined) {
                 const subReal = Math.round(mi.volume * mi.hargaRealisasi);
                 parts.push(`Realisasi ${formatRupiah(subReal)} (@ ${formatRupiah(mi.hargaRealisasi)})`);
