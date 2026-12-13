@@ -140,7 +140,7 @@ export const AkunView: React.FC<AkunViewProps> = ({
             <p className="text-[11px] leading-relaxed">
               {stillDefault
                 ? 'Akun ini masih menggunakan password awal standar. Demi keamanan akun, segera ubah password Anda pada formulir di samping.'
-                : `Password pribadi telah diatur dan terenkripsi SHA-256.${
+                : `Password pribadi telah diatur dan terenkripsi PBKDF2-SHA256.${
                     credential?.updatedAt ? ` Terakhir diubah: ${credential.updatedAt}.` : ''
                   }`}
             </p>
@@ -249,7 +249,7 @@ export const AkunView: React.FC<AkunViewProps> = ({
                     setNewPassword(e.target.value);
                     setErrorMsg('');
                   }}
-                  placeholder="Minimal 4 karakter..."
+                  placeholder="Minimal 8 karakter..."
                   autoComplete="new-password"
                   className="w-full px-3.5 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                 />

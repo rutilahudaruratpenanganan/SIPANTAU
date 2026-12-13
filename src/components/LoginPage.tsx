@@ -12,12 +12,49 @@ import {
 } from 'lucide-react';
 import loginBackdropUrl from '../assets/images/persuratan_login_backdrop_1795136209602.jpg';
 import { LoginAccount } from '../types';
-import { verifyAccountPassword } from '../utils/authLogic';
+import {
+  MAX_LOGIN_ATTEMPTS_BEFORE_LOCK,
+  getLoginLockoutDurationMs,
+  verifyAccountPassword,
+} from '../utils/authLogic';
 import type { AkunKredensial } from '../types';
 import {
   TahunAnggaranFilter,
   formatTahunAnggaranLabel,
 } from '../utils/tahunAnggaranLogic';
+
+const LOGIN_GUARD_STORAGE_KEY = 'sipantau_login_guard';
+
+interface LoginGuardState {
+  failedCount: number;
+  lockUntilMs: number;
+}
+
+function readLoginGuard(): LoginGuardState {
+  try {
+    const raw = sessionStorage.getItem(LOGIN_GUARD_STORAGE_KEY);
+    if (!raw) return { failedCount: 0, lockUntilMs: 0 };
+    const parsed = JSON.parse(raw) as Partial<LoginGuardState>;
+    return {
+      failedCount: Number.isFinite(parsed.failedCount) ? Number(parsed.failedCount) : 0,
+      lockUntilMs: Number.isFinite(parsed.lockUntilMs) ? Number(parsed.lockUntilMs) : 0,
+    };
+  } catch {
+    return { failedCount: 0, lockUntilMs: 0 };
+  }
+}
+
+function writeLoginGuard(state: LoginGuardState): void {
+  try {
+    if (state.failedCount <= 0 && state.lockUntilMs <= 0) {
+      sessionStorage.removeItem(LOGIN_GUARD_STORAGE_KEY);
+    } else {
+      sessionStorage.setItem(LOGIN_GUARD_STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface LoginPageProps {
   accounts: LoginAccount[];
@@ -45,10 +82,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [backdropFailed, setBackdropFailed] = useState<boolean>(false);
+  const [guardState, setGuardState] = useState<LoginGuardState>(() => readLoginGuard());
+  const [lockSecondsRemaining, setLockSecondsRemaining] = useState<number>(() => {
+    const rem = Math.ceil((readLoginGuard().lockUntilMs - Date.now()) / 1000);
+    return rem > 0 ? rem : 0;
+  });
 
   useEffect(() => {
     setSelectedTahun(initialTahun);
   }, [initialTahun]);
+
+  useEffect(() => {
+    const updateRemaining = () => {
+      const rem = Math.ceil((guardState.lockUntilMs - Date.now()) / 1000);
+      setLockSecondsRemaining(rem > 0 ? rem : 0);
+    };
+    updateRemaining();
+    if (guardState.lockUntilMs <= Date.now()) return;
+    const timer = window.setInterval(updateRemaining, 500);
+    return () => window.clearInterval(timer);
+  }, [guardState.lockUntilMs]);
 
   const ketuaAccounts = accounts.filter((a) => a.kategori === 'ketua_tim');
   const adminAccounts = accounts.filter((a) => a.kategori === 'administrator');
@@ -58,6 +111,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    const now = Date.now();
+    if (guardState.lockUntilMs > now) {
+      const secs = Math.max(1, Math.ceil((guardState.lockUntilMs - now) / 1000));
+      setLockSecondsRemaining(secs);
+      setErrorMsg(`Terlalu banyak percobaan gagal. Silakan tunggu ${secs} detik sebelum mencoba kembali.`);
+      return;
+    }
 
     if (!selectedAccount) {
       setErrorMsg('Silakan pilih akun Anda terlebih dahulu.');
@@ -74,9 +135,34 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       const cred = akunKredensialMap[selectedAccount.id] || null;
       const isValid = await verifyAccountPassword(password, cred);
       if (!isValid) {
-        setErrorMsg('Password tidak sesuai. Periksa kembali password akun Anda.');
+        const nextFailed = guardState.failedCount + 1;
+        const lockDuration = getLoginLockoutDurationMs(nextFailed);
+        const nextState: LoginGuardState = {
+          failedCount: nextFailed,
+          lockUntilMs: lockDuration > 0 ? Date.now() + lockDuration : 0,
+        };
+        writeLoginGuard(nextState);
+        setGuardState(nextState);
+
+        if (lockDuration > 0) {
+          const secs = Math.ceil(lockDuration / 1000);
+          setLockSecondsRemaining(secs);
+          setErrorMsg(
+            `Password tidak sesuai (${nextFailed}x gagal). Demi keamanan, login ditangguhkan sementara selama ${secs} detik.`
+          );
+        } else {
+          const remainingTries = Math.max(0, MAX_LOGIN_ATTEMPTS_BEFORE_LOCK - nextFailed);
+          setErrorMsg(
+            `Password tidak sesuai. Periksa kembali password akun Anda (sisa ${remainingTries} percobaan sebelum jeda keamanan).`
+          );
+        }
         return;
       }
+
+      const cleared: LoginGuardState = { failedCount: 0, lockUntilMs: 0 };
+      writeLoginGuard(cleared);
+      setGuardState(cleared);
+      setLockSecondsRemaining(0);
       onLoginSuccess(selectedAccount, selectedTahun);
     } catch {
       setErrorMsg('Terjadi kendala saat memverifikasi password. Silakan coba kembali.');
@@ -332,11 +418,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || lockSecondsRemaining > 0}
             className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-400 text-white font-semibold rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 text-xs"
           >
             <LogIn className="w-4 h-4" />
-            <span>{isSubmitting ? 'Memverifikasi...' : 'Masuk ke Aplikasi'}</span>
+            <span>
+              {lockSecondsRemaining > 0
+                ? `Terkunci Sementara (${lockSecondsRemaining}d)`
+                : isSubmitting
+                ? 'Memverifikasi...'
+                : 'Masuk ke Aplikasi'}
+            </span>
           </button>
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">

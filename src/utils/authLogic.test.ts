@@ -4,10 +4,14 @@ import {
   DEFAULT_INITIAL_PASSWORD,
   IDLE_TIMEOUT_MINUTES,
   IDLE_TIMEOUT_MS,
+  MAX_LOGIN_ATTEMPTS_BEFORE_LOCK,
+  MIN_PASSWORD_LENGTH,
   PEJABAT_KEPALA_BIDANG_ID,
   PEJABAT_KEPALA_DINAS_ID,
   buildLoginAccounts,
+  constantTimeEqual,
   getIdleRemainingMs,
+  getLoginLockoutDurationMs,
   hashPassword,
   isSessionIdleExpired,
   isUsingDefaultPassword,
@@ -109,10 +113,10 @@ test('verifyAccountPassword defaults to "wasdal" when no custom hash exists or w
   assert.equal(await verifyAccountPassword('custom123', resetCred), false);
 });
 
-test('hashPassword and verifyAccountPassword validate custom updated password', async () => {
+test('hashPassword and verifyAccountPassword validate PBKDF2-SHA256 and legacy salted SHA-256 credentials', async () => {
   const hashed = await hashPassword('Rahasia2026!');
-  assert.equal(hashed.includes(':'), true);
-  assert.equal(hashed.length > 64, true);
+  assert.match(hashed, /^pbkdf2_sha256\$100000\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+  assert.equal(hashed.length >= 16 && hashed.length <= 200, true);
 
   const cred = {
     accountId: 'internal_wasdal_p-chafidz',
@@ -122,29 +126,68 @@ test('hashPassword and verifyAccountPassword validate custom updated password', 
   assert.equal(isUsingDefaultPassword(cred), false);
   assert.equal(await verifyAccountPassword('Rahasia2026!', cred), true);
   assert.equal(await verifyAccountPassword('wasdal', cred), false);
+
+  // Legacy "<salt>:<sha256>" compatibility check
+  const { createHash } = await import('node:crypto');
+  const legacySalt = '0123456789abcdef0123456789abcdef';
+  const legacyDigest = createHash('sha256').update(`${legacySalt}:RahasiaLama1`).digest('hex');
+  const legacyCred = {
+    accountId: 'internal_wasdal_p-chafidz',
+    passwordHash: `${legacySalt}:${legacyDigest}`,
+    isDefaultReset: false,
+  };
+  assert.equal(await verifyAccountPassword('RahasiaLama1', legacyCred), true);
+  assert.equal(await verifyAccountPassword('Salah123', legacyCred), false);
 });
 
-test('validatePasswordChange enforces current password check, length, confirmation, and difference', async () => {
+test('constantTimeEqual and getLoginLockoutDurationMs enforce safe comparison and exponential lockout', () => {
+  assert.equal(constantTimeEqual('abc123', 'abc123'), true);
+  assert.equal(constantTimeEqual('abc123', 'abc124'), false);
+  assert.equal(constantTimeEqual('abc', 'abcd'), false);
+
+  assert.equal(MAX_LOGIN_ATTEMPTS_BEFORE_LOCK, 5);
+  assert.equal(getLoginLockoutDurationMs(4), 0);
+  assert.equal(getLoginLockoutDurationMs(5), 30_000);
+  assert.equal(getLoginLockoutDurationMs(6), 60_000);
+  assert.equal(getLoginLockoutDurationMs(7), 120_000);
+  assert.equal(getLoginLockoutDurationMs(12), 120_000);
+});
+
+test('validatePasswordChange enforces current password check, 8-char length, non-default, confirmation, and difference', async () => {
+  assert.equal(MIN_PASSWORD_LENGTH, 8);
+
   const wrongCurrent = await validatePasswordChange({
     currentPasswordInput: 'bukanwasdal',
-    newPassword: 'baru1234',
-    confirmPassword: 'baru1234',
+    newPassword: 'baru12345',
+    confirmPassword: 'baru12345',
     storedCredential: null,
   });
   assert.equal(wrongCurrent.valid, false);
 
-  const shortNew = await validatePasswordChange({
+  const sevenCharsNew = await validatePasswordChange({
     currentPasswordInput: 'wasdal',
-    newPassword: '123',
-    confirmPassword: '123',
+    newPassword: 'baru123',
+    confirmPassword: 'baru123',
     storedCredential: null,
   });
-  assert.equal(shortNew.valid, false);
+  assert.equal(sevenCharsNew.valid, false);
+
+  const defaultWordRejected = await validatePasswordChange({
+    currentPasswordInput: 'PasswordLama8',
+    newPassword: 'wasdal',
+    confirmPassword: 'wasdal',
+    storedCredential: {
+      accountId: 'internal_wasdal_p-chafidz',
+      passwordHash: await hashPassword('PasswordLama8'),
+      isDefaultReset: false,
+    },
+  });
+  assert.equal(defaultWordRejected.valid, false);
 
   const mismatch = await validatePasswordChange({
     currentPasswordInput: 'wasdal',
-    newPassword: 'baru1234',
-    confirmPassword: 'beda1234',
+    newPassword: 'baru12345',
+    confirmPassword: 'beda12345',
     storedCredential: null,
   });
   assert.equal(mismatch.valid, false);

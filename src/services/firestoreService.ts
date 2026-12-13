@@ -51,6 +51,11 @@ import {
 import { normalizeRiwayatCatatan } from '../utils/disposisiLogic';
 import { buildNotifikasiDocId } from '../utils/notifikasiLogic';
 import { extractSubKegiatanPrefix } from '../utils/pekerjaanLogic';
+import {
+  ALLOWED_PDF_MIME,
+  isValidPdfDataUrl,
+  isValidPdfOrChunkPointer,
+} from '../utils/pdfValidation';
 
 export const INTERNAL_WORKSPACE_ID = 'internal_wasdal';
 
@@ -113,23 +118,34 @@ function formatTimestamp(ts: unknown): string {
 }
 
 function cacheLargePdfLocally(cacheKey: string, dataUrl?: string) {
-  if (!dataUrl) return;
-  pdfMemoryCache.set(cacheKey, dataUrl);
-  try {
-    localStorage.setItem(cacheKey, dataUrl);
-  } catch {
-    // ignore localStorage quota overflow
+  if (!dataUrl || !isValidPdfDataUrl(dataUrl)) return;
+  if (pdfMemoryCache.size >= 25) {
+    const oldestKey = pdfMemoryCache.keys().next().value;
+    if (oldestKey) pdfMemoryCache.delete(oldestKey);
   }
+  pdfMemoryCache.set(cacheKey, dataUrl);
 }
 
 function getCachedPdfLocally(suratId: string, kind: 'masuk' | 'keluar'): string | undefined {
   const legacyKey = `sipantau_pdf_${kind}_${suratId}`;
-  const inMem = pdfMemoryCache.get(legacyKey);
-  if (inMem) return inMem;
+  return pdfMemoryCache.get(legacyKey);
+}
+
+export function clearPdfMemoryCache(): void {
+  pdfMemoryCache.clear();
   try {
-    return localStorage.getItem(legacyKey) || undefined;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('sipantau_pdf_') || k.startsWith('chunked://'))) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
   } catch {
-    return undefined;
+    // ignore storage access issues
   }
 }
 
@@ -152,6 +168,9 @@ async function persistLargePdfChunks(
   dataUrl: string,
   uploadToken: string
 ): Promise<string> {
+  if (!isValidPdfDataUrl(dataUrl)) {
+    throw new Error('Berkas PDF tidak valid atau bukan dokumen PDF asli (%PDF-).');
+  }
   const totalChunks = Math.ceil(dataUrl.length / LIMITS.PDF_CHUNK_CHARS);
   if (totalChunks > LIMITS.PDF_MAX_CHUNKS) {
     throw new Error(
@@ -194,18 +213,12 @@ async function persistLargePdfChunks(
 }
 
 export async function loadPdfDataUrlFromFirestore(chunkPointer: string): Promise<string> {
-  const memHit = pdfMemoryCache.get(chunkPointer);
-  if (memHit) return memHit;
-
-  try {
-    const localHit = localStorage.getItem(chunkPointer);
-    if (localHit && localHit.startsWith('data:')) {
-      pdfMemoryCache.set(chunkPointer, localHit);
-      return localHit;
-    }
-  } catch {
-    // ignore storage access issues
+  if (!isValidPdfOrChunkPointer(chunkPointer) || !isChunkedPdfUrl(chunkPointer)) {
+    throw new Error('Referensi dokumen PDF tidak valid.');
   }
+
+  const memHit = pdfMemoryCache.get(chunkPointer);
+  if (memHit && isValidPdfDataUrl(memHit)) return memHit;
 
   // Parse chunked://<suratId>/<kind>/<totalChunks>/<token>
   const stripped = chunkPointer.replace('chunked://', '');
@@ -240,8 +253,8 @@ export async function loadPdfDataUrlFromFirestore(chunkPointer: string): Promise
   }
 
   const assembled = matchingDocs.map((d) => String(d.data().content || '')).join('');
-  if (!assembled) {
-    throw new Error('Isi berkas PDF kosong.');
+  if (!assembled || !isValidPdfDataUrl(assembled)) {
+    throw new Error('Isi berkas PDF tidak valid atau rusak.');
   }
 
   cacheLargePdfLocally(chunkPointer, assembled);
@@ -257,7 +270,7 @@ function sanitizeDokumenFile(
   const clean: Record<string, string> = {
     nama: clampStr(file.nama || 'Dokumen.pdf', LIMITS.FILE_NAMA) || 'Dokumen.pdf',
     ukuran: clampStr(file.ukuran || '1.0 MB', LIMITS.DATE_STR) || '1.0 MB',
-    tipe: clampStr(file.tipe || 'application/pdf', 100) || 'application/pdf',
+    tipe: ALLOWED_PDF_MIME,
     tanggalUnggah:
       clampStr(file.tanggalUnggah, LIMITS.DATE_STR) ||
       new Date().toISOString().replace('T', ' ').substring(0, 16),
@@ -266,6 +279,9 @@ function sanitizeDokumenFile(
 
   const finalUrl = overrideDataUrl !== undefined ? overrideDataUrl : file.dataUrl;
   if (finalUrl) {
+    if (!isValidPdfOrChunkPointer(finalUrl)) {
+      throw new Error('Format isi berkas harus berupa PDF yang valid (%PDF-).');
+    }
     if (finalUrl.length <= LIMITS.FILE_DATA_URL) {
       clean.dataUrl = finalUrl;
     } else {
@@ -592,6 +608,9 @@ export async function createSuratMasukDb(
   };
 
   const rawMasukDataUrl = suratData.fileSuratMasuk?.dataUrl;
+  if (rawMasukDataUrl && !isValidPdfOrChunkPointer(rawMasukDataUrl)) {
+    throw new Error('Berkas surat masuk harus berupa dokumen PDF yang valid (%PDF-).');
+  }
   const needsMasukChunking = Boolean(
     rawMasukDataUrl &&
       rawMasukDataUrl.startsWith('data:') &&

@@ -92,23 +92,65 @@ function bytesToHex(bytes: Uint8Array): string {
     .join('');
 }
 
-function generateSaltHex(byteLength = 16): string {
-  const bytes = new Uint8Array(byteLength);
-  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < byteLength; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length % 2 !== 0) return null;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   }
+  return bytes;
+}
+
+export function constantTimeEqual(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    const codeA = i < a.length ? a.charCodeAt(i) : 0;
+    const codeB = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= codeA ^ codeB;
+  }
+  return diff === 0;
+}
+
+function generateSaltHex(byteLength = 16): string {
+  if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('CSPRNG Web Crypto tidak tersedia pada lingkungan ini.');
+  }
+  const bytes = new Uint8Array(byteLength);
+  globalThis.crypto.getRandomValues(bytes);
   return bytesToHex(bytes);
 }
 
-/**
- * Menghasilkan hash SHA-256 tersalt dalam format "<saltHex>:<digestHex>"
- */
-export async function hashPassword(password: string, existingSalt?: string): Promise<string> {
-  const salt = existingSalt || generateSaltHex(16);
+const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_PREFIX = 'pbkdf2_sha256';
+
+async function derivePbkdf2Hex(
+  password: string,
+  saltBytes: Uint8Array,
+  iterations: number
+): Promise<string> {
+  const encoder = new TextEncoder();
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: new Uint8Array(saltBytes),
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return bytesToHex(new Uint8Array(derivedBits));
+}
+
+async function computeLegacySaltedSha256(password: string, salt: string): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(`${salt}:${password}`);
   const hashBuffer = await globalThis.crypto.subtle.digest('SHA-256', data);
@@ -116,12 +158,26 @@ export async function hashPassword(password: string, existingSalt?: string): Pro
   return `${salt}:${digestHex}`;
 }
 
+/**
+ * Menghasilkan hash PBKDF2-HMAC-SHA256 (100.000 iterasi) tersalt:
+ * "pbkdf2_sha256$100000$<saltHex32>$<digestHex64>"
+ */
+export async function hashPassword(password: string, existingSaltHex?: string): Promise<string> {
+  const saltHex = existingSaltHex || generateSaltHex(16);
+  const saltBytes = hexToBytes(saltHex);
+  if (!saltBytes || saltBytes.length < 8) {
+    throw new Error('Salt kriptografi tidak valid.');
+  }
+  const digestHex = await derivePbkdf2Hex(password, saltBytes, PBKDF2_ITERATIONS);
+  return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${saltHex}$${digestHex}`;
+}
+
 export function isUsingDefaultPassword(storedCredential?: AkunKredensial | null): boolean {
   return !storedCredential || !storedCredential.passwordHash || Boolean(storedCredential.isDefaultReset);
 }
 
 /**
- * Memverifikasi password input terhadap kredensial tersimpan.
+ * Memverifikasi password input terhadap kredensial tersimpan (PBKDF2-SHA256 atau SHA-256 legacy).
  * Bila akun belum pernah mengganti password (atau di-reset ke default), password awal adalah "wasdal".
  */
 export async function verifyAccountPassword(
@@ -131,16 +187,47 @@ export async function verifyAccountPassword(
   if (!passwordInput) return false;
 
   if (isUsingDefaultPassword(storedCredential)) {
-    return passwordInput === DEFAULT_INITIAL_PASSWORD;
+    return constantTimeEqual(passwordInput, DEFAULT_INITIAL_PASSWORD);
   }
 
   const stored = storedCredential!.passwordHash;
+  if (stored.startsWith(`${PBKDF2_PREFIX}$`)) {
+    const parts = stored.split('$');
+    if (parts.length !== 4) return false;
+    const iterations = Number(parts[1]);
+    const saltBytes = hexToBytes(parts[2]);
+    const expectedHex = parts[3];
+    if (
+      !Number.isInteger(iterations) ||
+      iterations < 10_000 ||
+      iterations > 1_000_000 ||
+      !saltBytes ||
+      !/^[0-9a-fA-F]{64}$/.test(expectedHex)
+    ) {
+      return false;
+    }
+    const recomputedHex = await derivePbkdf2Hex(passwordInput, saltBytes, iterations);
+    return constantTimeEqual(recomputedHex, expectedHex.toLowerCase());
+  }
+
+  // Backward compatibility for legacy "<saltHex>:<sha256Hex>" credentials
   const separatorIdx = stored.indexOf(':');
   if (separatorIdx <= 0) return false;
 
   const salt = stored.slice(0, separatorIdx);
-  const recomputed = await hashPassword(passwordInput, salt);
-  return recomputed === stored;
+  const recomputedLegacy = await computeLegacySaltedSha256(passwordInput, salt);
+  return constantTimeEqual(recomputedLegacy, stored);
+}
+
+export const MIN_PASSWORD_LENGTH = 8;
+export const MAX_LOGIN_ATTEMPTS_BEFORE_LOCK = 5;
+
+export function getLoginLockoutDurationMs(failedAttempts: number): number {
+  if (!Number.isFinite(failedAttempts) || failedAttempts < MAX_LOGIN_ATTEMPTS_BEFORE_LOCK) {
+    return 0;
+  }
+  const extraSteps = Math.min(2, failedAttempts - MAX_LOGIN_ATTEMPTS_BEFORE_LOCK);
+  return 30_000 * Math.pow(2, extraSteps); // 30s -> 60s -> 120s
 }
 
 export async function validatePasswordChange(params: {
@@ -160,8 +247,15 @@ export async function validatePasswordChange(params: {
     return { valid: false, error: 'Password saat ini tidak sesuai.' };
   }
 
-  if (newPassword.trim().length < 4) {
-    return { valid: false, error: 'Password baru minimal 4 karakter.' };
+  if (newPassword.trim().length < MIN_PASSWORD_LENGTH) {
+    return { valid: false, error: `Password baru minimal ${MIN_PASSWORD_LENGTH} karakter.` };
+  }
+
+  if (newPassword.trim().toLowerCase() === DEFAULT_INITIAL_PASSWORD) {
+    return {
+      valid: false,
+      error: 'Password baru tidak boleh menggunakan password standar awal.',
+    };
   }
 
   if (newPassword.length > 100) {

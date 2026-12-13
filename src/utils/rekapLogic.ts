@@ -1,5 +1,6 @@
 import type { RiwayatTindakLanjut, SuratMasuk } from '../types/index.ts';
 import { TAHAP_TINDAK_LANJUT, normalizeRiwayatCatatan } from './disposisiLogic.ts';
+import { formatEscapedCsvCell } from './pdfValidation.ts';
 
 export type RekapStatusFilter = 'all' | 'selesai' | 'aktif';
 export type RekapDateBasis = 'tanggalSurat' | 'tanggalDiterima' | 'tanggalDisposisi';
@@ -150,31 +151,29 @@ export function buildRekapCsvContent(
     headers.push('Riwayat Tindak Lanjut Lengkap');
   }
 
-  const escapeCsv = (val: string) => `"${(val || '').replace(/"/g, '""')}"`;
-
   const rows = list.map((s, idx) => {
     const baseCols = [
       String(idx + 1),
-      escapeCsv(s.nomorSurat || ''),
-      s.tanggalSurat || '',
-      s.tanggalDiterima || '',
-      escapeCsv(s.asalSurat || ''),
-      escapeCsv(s.perihal || ''),
-      s.sifat || '',
-      s.tanggalDisposisi || '',
-      s.tenggatWaktu || '',
-      escapeCsv((s.penerimaDisposisiNama || []).join(', ')),
-      escapeCsv(s.instruksiDisposisi || ''),
+      formatEscapedCsvCell(s.nomorSurat || ''),
+      formatEscapedCsvCell(s.tanggalSurat || ''),
+      formatEscapedCsvCell(s.tanggalDiterima || ''),
+      formatEscapedCsvCell(s.asalSurat || ''),
+      formatEscapedCsvCell(s.perihal || ''),
+      formatEscapedCsvCell(s.sifat || ''),
+      formatEscapedCsvCell(s.tanggalDisposisi || ''),
+      formatEscapedCsvCell(s.tenggatWaktu || ''),
+      formatEscapedCsvCell((s.penerimaDisposisiNama || []).join(', ')),
+      formatEscapedCsvCell(s.instruksiDisposisi || ''),
       String(s.tahapSaatIni),
-      escapeCsv(TAHAP_TINDAK_LANJUT[s.tahapSaatIni]?.nama || ''),
-      s.statusSelesai ? 'Selesai Tindak Lanjut' : 'Dalam Proses',
-      s.tanggalSelesai || '',
-      escapeCsv(s.nomorSuratKeluar || ''),
-      s.tanggalSuratKeluar || '',
+      formatEscapedCsvCell(TAHAP_TINDAK_LANJUT[s.tahapSaatIni]?.nama || ''),
+      formatEscapedCsvCell(s.statusSelesai ? 'Selesai Tindak Lanjut' : 'Dalam Proses'),
+      formatEscapedCsvCell(s.tanggalSelesai || ''),
+      formatEscapedCsvCell(s.nomorSuratKeluar || ''),
+      formatEscapedCsvCell(s.tanggalSuratKeluar || ''),
     ];
 
     if (includeHistory) {
-      baseCols.push(escapeCsv(formatHistorySummaryText(s.riwayatTindakLanjut || [])));
+      baseCols.push(formatEscapedCsvCell(formatHistorySummaryText(s.riwayatTindakLanjut || [])));
     }
 
     return baseCols.join(',');

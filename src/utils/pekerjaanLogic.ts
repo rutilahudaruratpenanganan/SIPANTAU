@@ -15,6 +15,7 @@ import type {
   TahapPekerjaan,
   TerminPekerjaan,
 } from '../types/index.ts';
+import { formatEscapedCsvCell } from './pdfValidation.ts';
 
 export const JENIS_PELAKSANAAN_LIST: JenisPelaksanaan[] = [
   'Perorangan',
@@ -3180,7 +3181,7 @@ export function buildPekerjaanCsvContent(
   todayIso: string,
   rekeningList: RekeningAnggaran[] = []
 ): string {
-  const escapeCsv = (val: string) => `"${(val || '').replace(/"/g, '""')}"`;
+  const escapeCsv = (val: string) => formatEscapedCsvCell(val);
 
   const headers = [
     'No',

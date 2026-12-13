@@ -2,6 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { X, Download, AlertTriangle } from 'lucide-react';
 import { DokumenFile } from '../types';
 import { isChunkedPdfUrl, loadPdfDataUrlFromFirestore } from '../services/firestoreService';
+import {
+  ALLOWED_PDF_MIME,
+  decodeAndVerifyPdfDataUrl,
+  sanitizeDownloadFilename,
+} from '../utils/pdfValidation';
 
 interface ModalPdfViewerProps {
   isOpen: boolean;
@@ -9,31 +14,13 @@ interface ModalPdfViewerProps {
   file: DokumenFile | null;
 }
 
-function dataUrlToViewerUrl(dataUrl: string): { url: string; isBlob: boolean } {
-  try {
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx === -1 || !dataUrl.startsWith('data:')) {
-      return { url: dataUrl, isBlob: false };
-    }
-    const header = dataUrl.slice(5, commaIdx);
-    const mimeMatch = header.match(/^([^;]+)/);
-    const mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
-    const isBase64 = header.includes(';base64');
-    const rawBody = dataUrl.slice(commaIdx + 1);
-    if (!isBase64) {
-      const blob = new Blob([decodeURIComponent(rawBody)], { type: mimeType });
-      return { url: URL.createObjectURL(blob), isBlob: true };
-    }
-    const binary = atob(rawBody);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], { type: mimeType });
-    return { url: URL.createObjectURL(blob), isBlob: true };
-  } catch {
-    return { url: dataUrl, isBlob: false };
+function dataUrlToViewerUrl(dataUrl: string): { url: string; isBlob: boolean } | null {
+  const verified = decodeAndVerifyPdfDataUrl(dataUrl);
+  if (!verified) {
+    return null;
   }
+  const blob = new Blob([new Uint8Array(verified.bytes)], { type: ALLOWED_PDF_MIME });
+  return { url: URL.createObjectURL(blob), isBlob: true };
 }
 
 export const ModalPdfViewer: React.FC<ModalPdfViewerProps> = ({
@@ -53,7 +40,13 @@ export const ModalPdfViewer: React.FC<ModalPdfViewerProps> = ({
     const applyResolvedDataUrl = (dataUrl: string) => {
       const converted = dataUrlToViewerUrl(dataUrl);
       if (cancelled) {
-        if (converted.isBlob) URL.revokeObjectURL(converted.url);
+        if (converted?.isBlob) URL.revokeObjectURL(converted.url);
+        return;
+      }
+      if (!converted) {
+        setViewerUrl(undefined);
+        setLoadError('Format isi berkas tidak valid atau bukan dokumen PDF asli (%PDF-).');
+        setIsLoadingChunks(false);
         return;
       }
       if (converted.isBlob) {
@@ -104,23 +97,22 @@ export const ModalPdfViewer: React.FC<ModalPdfViewerProps> = ({
 
   if (!isOpen || !file) return null;
 
-  const hasBinaryPdf = Boolean(
-    viewerUrl && (viewerUrl.startsWith('blob:') || viewerUrl.startsWith('data:'))
-  );
+  const hasBinaryPdf = Boolean(viewerUrl && viewerUrl.startsWith('blob:'));
 
   const handleDownload = () => {
-    if (viewerUrl && (viewerUrl.startsWith('blob:') || viewerUrl.startsWith('data:'))) {
+    const safeFilename = sanitizeDownloadFilename(file.nama);
+    if (viewerUrl && viewerUrl.startsWith('blob:')) {
       const a = document.createElement('a');
       a.href = viewerUrl;
-      a.download = file.nama;
+      a.download = safeFilename;
       a.click();
     } else {
-      const content = `%PDF-1.4\n% Dokumen Metadata SIPANTAU-WASDAL: ${file.nama}\n% Pengunggah: ${file.pengunggah}\n% Waktu: ${file.tanggalUnggah}\n%%EOF`;
-      const blob = new Blob([content], { type: 'application/pdf' });
+      const content = `%PDF-1.4\n% Dokumen Metadata SIPANTAU-WASDAL: ${safeFilename}\n% Pengunggah: ${file.pengunggah}\n% Waktu: ${file.tanggalUnggah}\n%%EOF`;
+      const blob = new Blob([content], { type: ALLOWED_PDF_MIME });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = file.nama;
+      a.download = safeFilename;
       a.click();
       URL.revokeObjectURL(url);
     }

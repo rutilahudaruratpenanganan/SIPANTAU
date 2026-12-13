@@ -6,6 +6,11 @@ import {
   TahunAnggaranFilter,
   getDefaultInputDateForTahun,
 } from '../utils/tahunAnggaranLogic';
+import {
+  ALLOWED_PDF_MIME,
+  decodeAndVerifyPdfDataUrl,
+  validatePdfFileMetadata,
+} from '../utils/pdfValidation';
 
 interface ModalSuratMasukProps {
   isOpen: boolean;
@@ -84,11 +89,13 @@ export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
   if (!isOpen) return null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      if (file.size > 12 * 1024 * 1024) {
-        setErrorMessage('Ukuran berkas PDF maksimal 12 MB agar dapat tersimpan penuh di database.');
-        e.target.value = '';
+    const inputEl = e.target;
+    if (inputEl.files && inputEl.files[0]) {
+      const file = inputEl.files[0];
+      const metaError = validatePdfFileMetadata(file);
+      if (metaError) {
+        setErrorMessage(metaError);
+        inputEl.value = '';
         return;
       }
 
@@ -100,19 +107,28 @@ export const ModalSuratMasuk: React.FC<ModalSuratMasukProps> = ({
       const fileData: DokumenFile = {
         nama: file.name,
         ukuran: sizeFormatted,
-        tipe: file.type || 'application/pdf',
+        tipe: ALLOWED_PDF_MIME,
         tanggalUnggah: new Date().toISOString().replace('T', ' ').substring(0, 16),
         pengunggah: currentPengunggah,
       };
 
       const reader = new FileReader();
       reader.onload = () => {
-        fileData.dataUrl = reader.result as string;
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!decodeAndVerifyPdfDataUrl(result)) {
+          setErrorMessage('Isi berkas tidak valid. Pastikan file merupakan dokumen PDF asli (%PDF-).');
+          setSelectedFile(null);
+          setIsReadingFile(false);
+          inputEl.value = '';
+          return;
+        }
+        fileData.dataUrl = result;
         setFilePreviewData(fileData);
         setIsReadingFile(false);
       };
       reader.onerror = () => {
         setErrorMessage('Gagal membaca berkas PDF yang dipilih. Silakan coba pilih ulang.');
+        setSelectedFile(null);
         setIsReadingFile(false);
       };
       reader.readAsDataURL(file);

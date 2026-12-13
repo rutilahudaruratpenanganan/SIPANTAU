@@ -16,14 +16,22 @@ export class ErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    let displayMessage = error.message || 'Terjadi kesalahan tidak terduga pada sistem.';
+    let displayMessage =
+      'Terjadi gangguan saat memuat atau memproses data aplikasi. Silakan muat ulang halaman.';
     try {
       const parsed = JSON.parse(error.message);
       if (parsed && typeof parsed.error === 'string') {
-        displayMessage = `${parsed.error} (Operasi: ${parsed.operationType || '-'}, Path: ${parsed.path || '-'})`;
+        const lower = parsed.error.toLowerCase();
+        if (lower.includes('permission') || lower.includes('denied')) {
+          displayMessage =
+            'Akses ke layanan basis data belum tersedia atau ditolak. Silakan muat ulang aplikasi.';
+        } else {
+          displayMessage =
+            'Terjadi kendala sinkronisasi basis data. Silakan muat ulang halaman beberapa saat lagi.';
+        }
       }
     } catch {
-      // keep raw message
+      // Avoid exposing raw stack traces, paths, or internal error strings in UI
     }
     return { hasError: true, message: displayMessage };
   }

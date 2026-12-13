@@ -105,6 +105,7 @@ import {
   RekeningAnggaranMutationPayload,
   SubKegiatanMutationPayload,
   cancelAgendaEventDb,
+  clearPdfMemoryCache,
   createAgendaEventDb,
   createPaketPekerjaanDb,
   createPersonelDb,
@@ -192,15 +193,19 @@ export default function App() {
   const [akunKredensialMap, setAkunKredensialMap] = useState<Record<string, AkunKredensial>>({});
   const [highlightedSuratId, setHighlightedSuratId] = useState<string | null>(null);
 
-  // Authenticated logged-in account (with automatic 30-minute idle expiration check on boot)
+  // Authenticated logged-in account (stored in sessionStorage so closing browser ends session; with 30-min idle expiration)
   const [initialBootExpired] = useState<boolean>(() => {
     try {
-      const savedId = localStorage.getItem(AUTH_ACCOUNT_STORAGE_KEY) || '';
+      // Purge any legacy localStorage auth keys from older builds
+      localStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
+      localStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
+
+      const savedId = sessionStorage.getItem(AUTH_ACCOUNT_STORAGE_KEY) || '';
       if (!savedId) return false;
-      const lastAct = parseStoredTimestamp(localStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
+      const lastAct = parseStoredTimestamp(sessionStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
       if (isSessionIdleExpired(lastAct, Date.now(), IDLE_TIMEOUT_MS)) {
-        localStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
-        localStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
+        sessionStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
+        sessionStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
         return true;
       }
       return false;
@@ -212,7 +217,7 @@ export default function App() {
   const [loggedInAccountId, setLoggedInAccountId] = useState<string>(() => {
     if (initialBootExpired) return '';
     try {
-      return localStorage.getItem(AUTH_ACCOUNT_STORAGE_KEY) || '';
+      return sessionStorage.getItem(AUTH_ACCOUNT_STORAGE_KEY) || '';
     } catch {
       return '';
     }
@@ -225,7 +230,7 @@ export default function App() {
 
   const lastActivityRef = useRef<number>((() => {
     try {
-      const stored = parseStoredTimestamp(localStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
+      const stored = parseStoredTimestamp(sessionStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
       return stored || Date.now();
     } catch {
       return Date.now();
@@ -379,23 +384,24 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Persist authenticated session locally and clear stale sessions if account is removed
+  // Persist authenticated session in sessionStorage and clear stale sessions if account is removed
   useEffect(() => {
     try {
       if (dbReady && loggedInAccountId && !loggedInAccount) {
         setLoggedInAccountId('');
-        localStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
-        localStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
+        sessionStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
+        sessionStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
+        clearPdfMemoryCache();
         return;
       }
       if (loggedInAccountId) {
-        localStorage.setItem(AUTH_ACCOUNT_STORAGE_KEY, loggedInAccountId);
+        sessionStorage.setItem(AUTH_ACCOUNT_STORAGE_KEY, loggedInAccountId);
       } else {
-        localStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
-        localStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
+        sessionStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
+        sessionStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
       }
     } catch {
-      // ignore localStorage errors
+      // ignore sessionStorage errors
     }
   }, [dbReady, loggedInAccountId, loggedInAccount]);
 
@@ -1065,9 +1071,9 @@ export default function App() {
     if (forcePersist || now - lastPersistedActivityRef.current >= 5000) {
       lastPersistedActivityRef.current = now;
       try {
-        localStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
+        sessionStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
       } catch {
-        // ignore localStorage errors
+        // ignore sessionStorage errors
       }
     }
   }, []);
@@ -1103,14 +1109,14 @@ export default function App() {
     lastActivityRef.current = now;
     lastPersistedActivityRef.current = now;
     try {
-      localStorage.setItem(AUTH_ACCOUNT_STORAGE_KEY, account.id);
-      localStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
+      sessionStorage.setItem(AUTH_ACCOUNT_STORAGE_KEY, account.id);
+      sessionStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
       localStorage.setItem(
         ACTIVE_TAHUN_STORAGE_KEY,
         serializeTahunSelection(selectedTahun, currentCalendarYear)
       );
     } catch {
-      // ignore localStorage errors
+      // ignore storage errors
     }
     setActiveTahunAnggaran(selectedTahun);
     setIncludeCarryOverSurat(false);
@@ -1130,11 +1136,14 @@ export default function App() {
 
   const handleLogout = useCallback((reason: 'manual' | 'idle' = 'manual') => {
     try {
+      sessionStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
+      sessionStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
       localStorage.removeItem(AUTH_ACCOUNT_STORAGE_KEY);
       localStorage.removeItem(AUTH_LAST_ACTIVITY_STORAGE_KEY);
     } catch {
-      // ignore localStorage errors
+      // ignore storage errors
     }
+    clearPdfMemoryCache();
     setIdleWarningSeconds(null);
     setLoggedInAccountId('');
     setSuratSubTab('daftar');
@@ -1185,12 +1194,12 @@ export default function App() {
 
     // Seed stored timestamp if absent from pre-existing login, without forcing immediate logout
     try {
-      const existingStored = parseStoredTimestamp(localStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
+      const existingStored = parseStoredTimestamp(sessionStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
       if (!existingStored) {
         const now = Date.now();
         lastActivityRef.current = now;
         lastPersistedActivityRef.current = now;
-        localStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
+        sessionStorage.setItem(AUTH_LAST_ACTIVITY_STORAGE_KEY, String(now));
       }
     } catch {
       // ignore storage issues
@@ -1200,7 +1209,7 @@ export default function App() {
       const now = Date.now();
       let latestActivity = lastActivityRef.current;
       try {
-        const stored = parseStoredTimestamp(localStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
+        const stored = parseStoredTimestamp(sessionStorage.getItem(AUTH_LAST_ACTIVITY_STORAGE_KEY));
         if (stored && stored > latestActivity) {
           latestActivity = stored;
           lastActivityRef.current = stored;

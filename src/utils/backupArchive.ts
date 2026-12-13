@@ -1,6 +1,10 @@
 import JSZip from 'jszip';
 import type { DokumenFile, PejabatConfig, SuratMasuk } from '../types/index.ts';
 import { TAHAP_TINDAK_LANJUT } from './disposisiLogic.ts';
+import {
+  decodeAndVerifyPdfDataUrl,
+  formatEscapedCsvCell,
+} from './pdfValidation.ts';
 
 export interface DecodedBinaryFile {
   bytes: Uint8Array;
@@ -58,43 +62,7 @@ export function sanitizeFileNameSegment(input: string, maxLen = 48): string {
 }
 
 export function decodeDataUrlToBytes(dataUrl?: string): DecodedBinaryFile | null {
-  if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
-    return null;
-  }
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx === -1) return null;
-
-  const header = dataUrl.slice(5, commaIdx);
-  const mimeMatch = header.match(/^([^;]+)/);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
-  const isBase64 = header.includes(';base64');
-  const body = dataUrl.slice(commaIdx + 1);
-  if (!body) return null;
-
-  try {
-    if (!isBase64) {
-      const decoded = decodeURIComponent(body);
-      const bytes = new TextEncoder().encode(decoded);
-      return bytes.length > 0 ? { bytes, mimeType } : null;
-    }
-
-    const cleanBase64 = body.replace(/\s+/g, '');
-    let bytes: Uint8Array;
-    if (typeof atob === 'function') {
-      const binary = atob(cleanBase64);
-      bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-    } else if (typeof Buffer !== 'undefined') {
-      bytes = new Uint8Array(Buffer.from(cleanBase64, 'base64'));
-    } else {
-      return null;
-    }
-    return bytes.length > 0 ? { bytes, mimeType } : null;
-  } catch {
-    return null;
-  }
+  return decodeAndVerifyPdfDataUrl(dataUrl);
 }
 
 function escapeHtml(value: string | undefined | null): string {
@@ -107,8 +75,7 @@ function escapeHtml(value: string | undefined | null): string {
 }
 
 function escapeCsvCell(value: string | number | undefined | null): string {
-  const str = String(value ?? '');
-  return `"${str.replace(/"/g, '""')}"`;
+  return formatEscapedCsvCell(value);
 }
 
 export function buildSuratRiwayatHtml(surat: SuratMasuk, pejabatConfig: PejabatConfig): string {

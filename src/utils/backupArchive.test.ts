@@ -150,11 +150,18 @@ test('sanitizeFileNameSegment strips unsafe characters and path traversal', () =
   assert.equal(sanitizeFileNameSegment('   '), 'dokumen');
 });
 
-test('decodeDataUrlToBytes decodes base64 PDF dataUrl and rejects non-data URLs', () => {
+test('decodeDataUrlToBytes decodes base64 PDF dataUrl and rejects spoofed or non-PDF payloads', () => {
   const decoded = decodeDataUrlToBytes(encodePdfDataUrl('HELLO_PDF'));
   assert.ok(decoded);
   assert.equal(decoded.mimeType, 'application/pdf');
   assert.ok(Buffer.from(decoded.bytes).toString('utf8').includes('HELLO_PDF'));
+
+  // Disguised HTML/SVG payload claiming application/pdf must be rejected
+  const fakeHtmlBase64 = Buffer.from('<html><script>alert(1)</script></html>', 'utf8').toString('base64');
+  assert.equal(decodeDataUrlToBytes(`data:application/pdf;base64,${fakeHtmlBase64}`), null);
+
+  const svgBase64 = Buffer.from('<svg onload=alert(1)></svg>', 'utf8').toString('base64');
+  assert.equal(decodeDataUrlToBytes(`data:image/svg+xml;base64,${svgBase64}`), null);
 
   assert.equal(decodeDataUrlToBytes('chunked://id/masuk/2/tok'), null);
   assert.equal(decodeDataUrlToBytes(undefined), null);
@@ -171,12 +178,28 @@ test('buildSuratRiwayatHtml includes disposition history, process logs, and opti
   assert.ok(htmlWithoutKeluar.includes('Tidak ada dokumen surat keluar untuk berkas ini'));
 });
 
-test('buildBackupCsvSummary starts with UTF-8 BOM and lists finished entries', () => {
+test('buildBackupCsvSummary starts with UTF-8 BOM, lists finished entries, and neutralizes formula cells', () => {
   const csv = buildBackupCsvSummary(getSuratSelesaiForBackup(sampleSuratList));
   assert.ok(csv.startsWith('\uFEFFNo,'));
   assert.ok(csv.includes('002/SLS/XI/2026'));
   assert.ok(csv.includes('003/SLS/XI/2026'));
   assert.equal(csv.includes('001/AKTIF/2026'), false);
+
+  const formulaSurat: SuratMasuk[] = [
+    {
+      ...sampleSuratList[2],
+      id: 'surat-formula-1',
+      nomorSurat: '=CMD("calc")',
+      asalSurat: '+1+1',
+      perihal: '@SUM(1,2)',
+      instruksiDisposisi: '-2*3',
+    },
+  ];
+  const escapedCsv = buildBackupCsvSummary(formulaSurat);
+  assert.ok(escapedCsv.includes(`"'=CMD(""calc"")"`));
+  assert.ok(escapedCsv.includes(`"'+1+1"`));
+  assert.ok(escapedCsv.includes(`"'@SUM(1,2)"`));
+  assert.ok(escapedCsv.includes(`"'-2*3"`));
 });
 
 test('createBackupZipBlob packages masuk PDF, history HTML/JSON, and conditional keluar PDF', async () => {

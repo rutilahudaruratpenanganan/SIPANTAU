@@ -17,6 +17,26 @@ const SURAT_ALLOWED_KEYS = new Set([
   'createdAt', 'updatedAt',
 ]);
 
+const PDF_DATA_URL_PREFIX_REGEX = /^data:application\/pdf(?:;charset=[^;,]+)?;base64,[A-Za-z0-9+/=\s]+$/;
+const CHUNKED_MASUK_REGEX = /^chunked:\/\/[a-zA-Z0-9_-]+\/masuk\/[0-9]{1,2}\/[a-zA-Z0-9]+$/;
+const CHUNKED_KELUAR_REGEX = /^chunked:\/\/[a-zA-Z0-9_-]+\/keluar\/[0-9]{1,2}\/[a-zA-Z0-9]+$/;
+const VALID_PASSWORD_HASH_REGEX =
+  /^(?:pbkdf2_sha256\$[0-9]{5,7}\$[0-9a-fA-F]{32}\$[0-9a-fA-F]{64}|[0-9a-fA-F]{16,64}:[0-9a-fA-F]{64})$/;
+
+function isValidSuratFileAttachment(file: unknown, kind: 'masuk' | 'keluar'): boolean {
+  if (!file || typeof file !== 'object' || Array.isArray(file)) return false;
+  const f = file as Record<string, unknown>;
+  if (f.tipe !== 'application/pdf') return false;
+  if (f.dataUrl !== undefined) {
+    if (typeof f.dataUrl !== 'string' || f.dataUrl.length > 250000) return false;
+    const pointerRegex = kind === 'masuk' ? CHUNKED_MASUK_REGEX : CHUNKED_KELUAR_REGEX;
+    if (!PDF_DATA_URL_PREFIX_REGEX.test(f.dataUrl) && !pointerRegex.test(f.dataUrl)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function evaluateSuratCreate(
   docId: string,
   payload: Record<string, unknown>,
@@ -41,6 +61,12 @@ function evaluateSuratCreate(
     return 'PERMISSION_DENIED';
   }
   if (typeof payload.tahapSaatIni !== 'number' || payload.tahapSaatIni < 1 || payload.tahapSaatIni > 7) {
+    return 'PERMISSION_DENIED';
+  }
+  if (payload.fileSuratMasuk !== undefined && !isValidSuratFileAttachment(payload.fileSuratMasuk, 'masuk')) {
+    return 'PERMISSION_DENIED';
+  }
+  if (payload.fileSuratKeluar !== undefined && !isValidSuratFileAttachment(payload.fileSuratKeluar, 'keluar')) {
     return 'PERMISSION_DENIED';
   }
   return 'ALLOW';
@@ -137,6 +163,41 @@ test('Action 4 Upload Surat Keluar payload matches allowed keys and file metadat
     updatedAt: 'SERVER_TIME',
   };
   assert.equal(evaluateSuratCreate('internal_wasdal_surat-1', updatedWithBothFiles, true), 'ALLOW');
+  // Reject non-PDF MIME or XSS HTML dataUrl disguised on fileSuratMasuk/fileSuratKeluar
+  assert.equal(
+    evaluateSuratCreate(
+      'internal_wasdal_surat-1',
+      {
+        ...updatedWithBothFiles,
+        fileSuratMasuk: { ...filePayload, tipe: 'text/html' },
+      },
+      true
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSuratCreate(
+      'internal_wasdal_surat-1',
+      {
+        ...updatedWithBothFiles,
+        fileSuratKeluar: { ...filePayload, dataUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==' },
+      },
+      true
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateSuratCreate(
+      'internal_wasdal_surat-1',
+      {
+        ...updatedWithBothFiles,
+        fileSuratMasuk: { ...filePayload, dataUrl: 'chunked://surat-1/masuk/2/tok123' },
+        fileSuratKeluar: { ...filePayload, dataUrl: 'chunked://surat-1/keluar/1/tok456' },
+      },
+      true
+    ),
+    'ALLOW'
+  );
 });
 
 test('Action 6 Edit Registrasi Surat Masuk allows metadata fields only when active', () => {
@@ -151,7 +212,7 @@ test('Action 6 Edit Registrasi Surat Masuk allows metadata fields only when acti
   assert.equal(editAllowedKeys.has('createdAt'), false);
 });
 
-test('BerkasChunk enforces chunk index, totalChunks, content bounds, and kind', () => {
+test('BerkasChunk enforces chunk index, totalChunks, content bounds, PDF chunk-0 prefix, and kind', () => {
   const CHUNK_ALLOWED_KEYS = new Set([
     'ownerId', 'kind', 'chunkIndex', 'totalChunks', 'content', 'createdAt', 'updatedAt',
   ]);
@@ -160,34 +221,39 @@ test('BerkasChunk enforces chunk index, totalChunks, content bounds, and kind', 
     kind: 'keluar',
     chunkIndex: 0,
     totalChunks: 3,
-    content: 'A'.repeat(100),
+    content: 'data:application/pdf;base64,' + 'A'.repeat(100),
     createdAt: 'SERVER_TIME',
     updatedAt: 'SERVER_TIME',
   };
   assert.equal(Object.keys(validChunk).every((k) => CHUNK_ALLOWED_KEYS.has(k)), true);
   assert.equal(validChunk.chunkIndex < validChunk.totalChunks, true);
   assert.equal(validChunk.content.length <= 700000, true);
+  assert.equal(/^data:application\/pdf(?:;charset=[^;,]+)?;base64,.*/.test(validChunk.content), true);
+  assert.equal(/^data:application\/pdf(?:;charset=[^;,]+)?;base64,.*/.test('data:text/html;base64,AAAA'), false);
   assert.equal(['masuk', 'keluar'].includes(validChunk.kind), true);
   // Out-of-bounds checks
   assert.equal(30 <= 29, false); // chunkIndex max 29
   assert.equal(700001 <= 700000, false); // content max 700k
 });
 
-test('AkunKredensial enforces accountId binding, hash bounds, and immutable keys on update', () => {
+test('AkunKredensial enforces accountId binding, PBKDF2/legacy SHA-256 hash format, and immutable keys on update', () => {
   const AKUN_ALLOWED_KEYS = new Set([
     'ownerId', 'accountId', 'passwordHash', 'isDefaultReset', 'createdAt', 'updatedAt',
   ]);
-  const validAkun = {
+  const validLegacyAkun = {
     ownerId: INTERNAL_WORKSPACE_ID,
     accountId: 'internal_wasdal_p-chafidz',
-    passwordHash: '0123456789abcdef:abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567',
+    passwordHash: '0123456789abcdef:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
     isDefaultReset: false,
     createdAt: 'SERVER_TIME',
     updatedAt: 'SERVER_TIME',
   };
-  assert.equal(Object.keys(validAkun).every((k) => AKUN_ALLOWED_KEYS.has(k)), true);
-  assert.equal(VALID_ID_REGEX.test(validAkun.accountId), true);
-  assert.equal(validAkun.passwordHash.length >= 16 && validAkun.passwordHash.length <= 200, true);
+  const validPbkdf2Hash = `pbkdf2_sha256$100000$${'a'.repeat(32)}$${'b'.repeat(64)}`;
+  assert.equal(Object.keys(validLegacyAkun).every((k) => AKUN_ALLOWED_KEYS.has(k)), true);
+  assert.equal(VALID_ID_REGEX.test(validLegacyAkun.accountId), true);
+  assert.equal(VALID_PASSWORD_HASH_REGEX.test(validLegacyAkun.passwordHash), true);
+  assert.equal(VALID_PASSWORD_HASH_REGEX.test(validPbkdf2Hash), true);
+  assert.equal(VALID_PASSWORD_HASH_REGEX.test('plaintext_password_123'), false);
 
   const allowedUpdateKeys = new Set(['passwordHash', 'isDefaultReset', 'updatedAt']);
   assert.equal(['passwordHash', 'isDefaultReset', 'updatedAt'].every((k) => allowedUpdateKeys.has(k)), true);

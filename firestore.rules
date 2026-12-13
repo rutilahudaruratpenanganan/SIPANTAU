@@ -110,10 +110,17 @@ service cloud.firestore {
           && data.fileSuratMasuk.keys().hasOnly(['nama', 'ukuran', 'tipe', 'tanggalUnggah', 'pengunggah', 'dataUrl'])
           && data.fileSuratMasuk.nama is string && data.fileSuratMasuk.nama.size() >= 1 && data.fileSuratMasuk.nama.size() <= 255
           && data.fileSuratMasuk.ukuran is string && data.fileSuratMasuk.ukuran.size() >= 1 && data.fileSuratMasuk.ukuran.size() <= 40
-          && data.fileSuratMasuk.tipe is string && data.fileSuratMasuk.tipe.size() >= 1 && data.fileSuratMasuk.tipe.size() <= 100
+          && data.fileSuratMasuk.tipe == 'application/pdf'
           && data.fileSuratMasuk.tanggalUnggah is string && data.fileSuratMasuk.tanggalUnggah.size() >= 1 && data.fileSuratMasuk.tanggalUnggah.size() <= 40
           && data.fileSuratMasuk.pengunggah is string && data.fileSuratMasuk.pengunggah.size() >= 1 && data.fileSuratMasuk.pengunggah.size() <= 150
-          && (!('dataUrl' in data.fileSuratMasuk) || (data.fileSuratMasuk.dataUrl is string && data.fileSuratMasuk.dataUrl.size() <= 250000))
+          && (!('dataUrl' in data.fileSuratMasuk) || (
+            data.fileSuratMasuk.dataUrl is string
+            && data.fileSuratMasuk.dataUrl.size() <= 250000
+            && (
+              data.fileSuratMasuk.dataUrl.matches('^data:application/pdf(;charset=[^;,]+)?;base64,[A-Za-z0-9+/=\\s]+$')
+              || data.fileSuratMasuk.dataUrl.matches('^chunked://[a-zA-Z0-9_\\-]+/masuk/[0-9]{1,2}/[a-zA-Z0-9]+$')
+            )
+          ))
         ))
         && (!('fileSuratKeluar' in data) || (
           data.fileSuratKeluar is map
@@ -121,10 +128,17 @@ service cloud.firestore {
           && data.fileSuratKeluar.keys().hasOnly(['nama', 'ukuran', 'tipe', 'tanggalUnggah', 'pengunggah', 'dataUrl'])
           && data.fileSuratKeluar.nama is string && data.fileSuratKeluar.nama.size() >= 1 && data.fileSuratKeluar.nama.size() <= 255
           && data.fileSuratKeluar.ukuran is string && data.fileSuratKeluar.ukuran.size() >= 1 && data.fileSuratKeluar.ukuran.size() <= 40
-          && data.fileSuratKeluar.tipe is string && data.fileSuratKeluar.tipe.size() >= 1 && data.fileSuratKeluar.tipe.size() <= 100
+          && data.fileSuratKeluar.tipe == 'application/pdf'
           && data.fileSuratKeluar.tanggalUnggah is string && data.fileSuratKeluar.tanggalUnggah.size() >= 1 && data.fileSuratKeluar.tanggalUnggah.size() <= 40
           && data.fileSuratKeluar.pengunggah is string && data.fileSuratKeluar.pengunggah.size() >= 1 && data.fileSuratKeluar.pengunggah.size() <= 150
-          && (!('dataUrl' in data.fileSuratKeluar) || (data.fileSuratKeluar.dataUrl is string && data.fileSuratKeluar.dataUrl.size() <= 250000))
+          && (!('dataUrl' in data.fileSuratKeluar) || (
+            data.fileSuratKeluar.dataUrl is string
+            && data.fileSuratKeluar.dataUrl.size() <= 250000
+            && (
+              data.fileSuratKeluar.dataUrl.matches('^data:application/pdf(;charset=[^;,]+)?;base64,[A-Za-z0-9+/=\\s]+$')
+              || data.fileSuratKeluar.dataUrl.matches('^chunked://[a-zA-Z0-9_\\-]+/keluar/[0-9]{1,2}/[a-zA-Z0-9]+$')
+            )
+          ))
         ))
         && (!('nomorSuratKeluar' in data) || (data.nomorSuratKeluar is string && data.nomorSuratKeluar.size() <= 150))
         && (!('tanggalSuratKeluar' in data) || (data.tanggalSuratKeluar is string && data.tanggalSuratKeluar.size() <= 40))
@@ -143,6 +157,7 @@ service cloud.firestore {
         && (data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 30)
         && data.chunkIndex < data.totalChunks
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 700000
+        && (data.chunkIndex > 0 || data.content.matches('^data:application/pdf(;charset=[^;,]+)?;base64,.*'))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -155,6 +170,10 @@ service cloud.firestore {
         && isValidId(data.accountId)
         && data.accountId == accountId
         && data.passwordHash is string && data.passwordHash.size() >= 16 && data.passwordHash.size() <= 200
+        && (
+          data.passwordHash.matches('^pbkdf2_sha256\\$[0-9]{5,7}\\$[0-9a-fA-F]{32}\\$[0-9a-fA-F]{64}$')
+          || data.passwordHash.matches('^[0-9a-fA-F]{16,64}:[0-9a-fA-F]{64}$')
+        )
         && data.isDefaultReset is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -343,7 +362,7 @@ service cloud.firestore {
       }
     }
 
-    // 5. Kredensial Akun Login (SHA-256 + Salt)
+    // 5. Kredensial Akun Login (PBKDF2-SHA256 & Legacy SHA-256 + Salt)
     match /akunKredensial/{accountId} {
       allow get: if isValidId(accountId) && (resource == null || isInternalWorkspaceDoc(resource.data));
       allow list: if isInternalWorkspaceDoc(resource.data);
