@@ -273,6 +273,7 @@ const VALID_AGENDA_KATEGORI = new Set([
   'Tinjauan Lapangan',
   'Asistensi',
   'Audiensi',
+  'Konsultasi',
   'Lainnya',
 ]);
 const VALID_AGENDA_STATUS = new Set([
@@ -349,6 +350,7 @@ test('AgendaEvent enforces workspace binding, bounds, allowed keys, status allow
     ),
     'ALLOW'
   );
+  assert.equal(evaluateAgendaCreate('agenda-170000-kons', { ...validAgenda, kategori: 'Konsultasi' }, true), 'ALLOW');
   assert.equal(evaluateAgendaCreate('agenda-1', { ...validAgenda, ownerId: 'other' }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateAgendaCreate('agenda-1', { ...validAgenda, shadowField: 1 }, true), 'PERMISSION_DENIED');
   assert.equal(evaluateAgendaCreate('agenda-1', { ...validAgenda, kategori: 'Unknown' }, true), 'PERMISSION_DENIED');

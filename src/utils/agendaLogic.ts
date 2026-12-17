@@ -5,6 +5,7 @@ export const AGENDA_KATEGORI_LIST: AgendaKategori[] = [
   'Tinjauan Lapangan',
   'Asistensi',
   'Audiensi',
+  'Konsultasi',
   'Lainnya',
 ];
 
@@ -74,6 +75,15 @@ export function getKategoriStyle(kategori: AgendaKategori): KategoriStyle {
         text: 'text-purple-900',
         dot: 'bg-purple-600',
         blockBg: 'bg-purple-600',
+      };
+    case 'Konsultasi':
+      return {
+        bg: 'bg-cyan-50',
+        bgHover: 'hover:bg-cyan-100',
+        border: 'border-cyan-200',
+        text: 'text-cyan-900',
+        dot: 'bg-cyan-600',
+        blockBg: 'bg-cyan-600',
       };
     default:
       return {
@@ -584,6 +594,7 @@ export function calculateAgendaRekapStats(events: AgendaEvent[]): AgendaRekapSta
     'Tinjauan Lapangan': 0,
     Asistensi: 0,
     Audiensi: 0,
+    Konsultasi: 0,
     Lainnya: 0,
   };
 

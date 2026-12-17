@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AGENDA_KATEGORI_LIST,
   addDaysIso,
   addMonthsIso,
   buildAgendaRekapCsvContent,
@@ -12,6 +13,7 @@ import {
   formatMonthYearLabel,
   formatWeekRangeLabel,
   getAgendaStatusLabel,
+  getKategoriStyle,
   getMonthCalendarGrid,
   getTodayActiveAndUpcomingAgendas,
   getUpcomingAgendaEvents,
@@ -620,6 +622,35 @@ test('validateRescheduleInput enforces schedule change for active agenda and all
     null
   );
 });
+
+test('AGENDA_KATEGORI_LIST includes Konsultasi with distinct styling, filtering, and rekap count', () => {
+  assert.ok(AGENDA_KATEGORI_LIST.includes('Konsultasi'));
+  assert.equal(AGENDA_KATEGORI_LIST.indexOf('Konsultasi'), AGENDA_KATEGORI_LIST.indexOf('Lainnya') - 1);
+
+  const konsultasiStyle = getKategoriStyle('Konsultasi');
+  const lainnyaStyle = getKategoriStyle('Lainnya');
+  assert.notEqual(konsultasiStyle.dot, lainnyaStyle.dot);
+  assert.equal(konsultasiStyle.dot, 'bg-cyan-600');
+
+  const konsultasiEvent: AgendaEvent = {
+    ...sampleEvents[0],
+    id: 'ag-kons-1',
+    judul: 'Konsultasi Pengelolaan Rusunawa',
+    kategori: 'Konsultasi',
+  };
+  const combined = [...sampleEvents, konsultasiEvent];
+
+  const filtered = filterAgendaEvents(combined, { kategori: 'Konsultasi' });
+  assert.deepEqual(
+    filtered.map((e) => e.id),
+    ['ag-kons-1']
+  );
+
+  const stats = calculateAgendaRekapStats(combined);
+  assert.equal(stats.byKategori.Konsultasi, 1);
+  assert.equal(stats.totalAgenda, 5);
+});
+
 
 
 

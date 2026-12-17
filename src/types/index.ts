@@ -121,6 +121,7 @@ export type AgendaKategori =
   | 'Tinjauan Lapangan'
   | 'Asistensi'
   | 'Audiensi'
+  | 'Konsultasi'
   | 'Lainnya';
 
 export type AgendaStatus = 'terjadwal' | 'dibatalkan' | 'dijadwalkan_ulang';

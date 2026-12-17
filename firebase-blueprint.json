@@ -323,7 +323,7 @@
         },
         "kategori": {
           "type": "string",
-          "enum": ["Rapat Koordinasi", "Tinjauan Lapangan", "Asistensi", "Audiensi", "Lainnya"]
+          "enum": ["Rapat Koordinasi", "Tinjauan Lapangan", "Asistensi", "Audiensi", "Konsultasi", "Lainnya"]
         },
         "tanggal": {
           "type": "string",

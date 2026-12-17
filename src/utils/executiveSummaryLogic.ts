@@ -237,6 +237,7 @@ const AGENDA_KATEGORI_COLORS: Record<AgendaKategori, string> = {
   'Tinjauan Lapangan': '#059669',
   Asistensi: '#D97706',
   Audiensi: '#7C3AED',
+  Konsultasi: '#0891B2',
   Lainnya: '#475569',
 };
 

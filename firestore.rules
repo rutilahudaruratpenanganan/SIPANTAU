@@ -195,7 +195,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.ownerId == 'internal_wasdal'
         && data.judul is string && data.judul.size() >= 1 && data.judul.size() <= 200
-        && (data.kategori in ['Rapat Koordinasi', 'Tinjauan Lapangan', 'Asistensi', 'Audiensi', 'Lainnya'])
+        && (data.kategori in ['Rapat Koordinasi', 'Tinjauan Lapangan', 'Asistensi', 'Audiensi', 'Konsultasi', 'Lainnya'])
         && data.tanggal is string && data.tanggal.size() >= 4 && data.tanggal.size() <= 40
         && data.sepanjangHari is bool
         && data.jamMulai is string && data.jamMulai.size() >= 1 && data.jamMulai.size() <= 10
